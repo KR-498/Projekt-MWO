@@ -12,7 +12,7 @@ export default function Navbar() {
     return (
         <header id="hednav">
             <div className="site-brand">
-                <NavLink to="/" className="brand" style={{ textDecoration: 'none' }}>
+                <NavLink to="/" className="brand notranslate" translate="no" style={{ textDecoration: 'none' }}>
                     {/* LOGO */}
                     <img 
                         src={logo} 
@@ -40,8 +40,8 @@ export default function Navbar() {
                 {isAuthenticated ? (
                     <div className="nav-user">
                         <span className="nav-user__greeting">
-                            Cześć, <strong>{user.name.split(' ').at(0)}</strong>
-                            {isAdmin && <span className="nav-user__badge">Admin</span>}
+                            Cześć, <strong className="notranslate" translate="no">{user.name.split(' ').at(0)}</strong>
+                            {isAdmin && <span className="nav-user__badge notranslate" translate="no">Admin</span>}
                         </span>
                         {isAdmin && (
                             <button
@@ -87,9 +87,10 @@ export default function Navbar() {
 
                 {/* PRZYCISK OTWIERAJĄCY PANEL KOSZYKA */}
                 <button 
-                    className="navbar-cart-btn" 
+                    className="navbar-cart-btn notranslate" 
+                    translate="no"
                     onClick={() => setIsCartOpen(true)}
-                    style={{ position: 'relative', background: 'none', border: 'none', cursor: 'pointer', fontSize: '1.4rem', padding: '5px' }}
+                    style={{ position: 'relative', background: 'none', border: 'none', cursor: 'pointer', fontSize: '1.4rem', padding: '5px', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                 >
                     🛒
                     {totalItemsCount > 0 && (
