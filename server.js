@@ -347,6 +347,49 @@ app.post("/api/auth/login", async (req, res) => {
   }
 });
 
+// POST /api/auth/reset-password - uproszczona zmiana hasła po adresie e-mail
+app.post("/api/auth/reset-password", async (req, res) => {
+  try {
+    const email = String(req.body.email || "").trim().toLowerCase();
+    const newPassword = String(req.body.newPassword || "");
+
+    if (!email || !newPassword) {
+      return res
+          .status(400)
+          .json({ error: "Podaj adres e-mail oraz nowe hasło." });
+    }
+
+    if (newPassword.length < 6) {
+      return res
+          .status(400)
+          .json({ error: "Nowe hasło musi mieć co najmniej 6 znaków." });
+    }
+
+    const userCheck = await pool.query(
+        "SELECT id FROM users WHERE LOWER(email) = $1",
+        [email]
+    );
+
+    if (userCheck.rows.length === 0) {
+      return res
+          .status(404)
+          .json({ error: "Nie znaleziono konta powiązanego z tym adresem e-mail." });
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+
+    await pool.query(
+        "UPDATE users SET password_hash = $1 WHERE id = $2",
+        [hashedPassword, userCheck.rows[0].id]
+    );
+
+    res.json({ message: "Hasło zostało pomyślnie zmienione. Możesz się teraz zalogować." });
+  } catch (err) {
+    console.error("Błąd podczas zmiany hasła:", err.message);
+    res.status(500).json({ error: "Błąd serwera podczas zmiany hasła." });
+  }
+});
+
 // POBIERANIE AKTUALNYCH DANYCH ZALOGOWANEGO UŻYTKOWNIKA
 app.get("/api/auth/me", requireAuth, async (req, res) => {
   try {

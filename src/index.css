@@ -2041,6 +2041,92 @@ body.subpage .nav-admin-settings-btn:hover {
   opacity: 0.8;
 }
 
+/* ==========================================================================
+   POWIADOMIENIA (TOAST) LOGOWANIA, WYLOGOWANIA ORAZ REJESTRACJI
+   ========================================================================== */
+.auth-toast {
+  position: fixed;
+  right: 1.5rem;
+  bottom: 1.5rem;
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: 380px;
+  padding: 0.9rem 1.15rem;
+  background: var(--cream);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--olive);
+  border-radius: 6px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  font-family: var(--sans);
+  font-size: 0.88rem;
+  font-weight: 400;
+  animation: authToastIn 0.25s cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.auth-toast--info {
+  border-left-color: var(--burgundy);
+}
+
+.auth-toast__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--olive);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.auth-toast--info .auth-toast__icon {
+  background: var(--burgundy);
+}
+
+.auth-toast__text {
+  line-height: 1.4;
+}
+
+.auth-toast__close {
+  background: none;
+  border: none;
+  margin-left: 0.25rem;
+  padding: 0 0.2rem;
+  font-size: 1.25rem;
+  line-height: 1;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.auth-toast__close:hover {
+  color: var(--ink);
+}
+
+@keyframes authToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 560px) {
+  .auth-toast {
+    left: 1rem;
+    right: 1rem;
+    bottom: 1rem;
+    max-width: none;
+  }
+}
 
 /* ==========================================================================
    ANIMOWANY PRZEŁĄCZNIK JĘZYKA PL / ENG (PRAWY GÓRNY RÓG)
