@@ -4,6 +4,7 @@ import { CartProvider } from './CartContext';
 import { AuthProvider } from './AuthContext';
 import AuthModal from './AuthModal';
 import AdminSettingsModal from './AdminSettingsModal';
+import LanguageSwitch from './LanguageSwitch';
 
 import Navbar from './Navbar';
 import Home from './Home';
@@ -25,6 +26,8 @@ function AppContent() {
 
   return (
     <>
+      <LanguageSwitch />
+
       {location.pathname !== '/' && (
         <div className="shell" style={{ marginTop: '20px' }}>
           <Navbar />
