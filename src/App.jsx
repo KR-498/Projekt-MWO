@@ -12,6 +12,7 @@ import Menu from './Menu';
 import About from './About';
 import Reservation from './Reservation';
 import Kontakt from './Kontakt';
+import Ranking from './Ranking';
 
 function AppContent() {
   const location = useLocation();
@@ -40,6 +41,7 @@ function AppContent() {
         <Route path="/about" element={<About />} />
         <Route path="/reservation" element={<Reservation />} />
         <Route path="/kontakt" element={<Kontakt />} />
+        <Route path="/ranking" element={<Ranking />} />
       </Routes>
 
       <AuthModal />

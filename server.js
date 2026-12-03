@@ -347,49 +347,6 @@ app.post("/api/auth/login", async (req, res) => {
   }
 });
 
-// POST /api/auth/reset-password - uproszczona zmiana hasła po adresie e-mail
-app.post("/api/auth/reset-password", async (req, res) => {
-  try {
-    const email = String(req.body.email || "").trim().toLowerCase();
-    const newPassword = String(req.body.newPassword || "");
-
-    if (!email || !newPassword) {
-      return res
-          .status(400)
-          .json({ error: "Podaj adres e-mail oraz nowe hasło." });
-    }
-
-    if (newPassword.length < 6) {
-      return res
-          .status(400)
-          .json({ error: "Nowe hasło musi mieć co najmniej 6 znaków." });
-    }
-
-    const userCheck = await pool.query(
-        "SELECT id FROM users WHERE LOWER(email) = $1",
-        [email]
-    );
-
-    if (userCheck.rows.length === 0) {
-      return res
-          .status(404)
-          .json({ error: "Nie znaleziono konta powiązanego z tym adresem e-mail." });
-    }
-
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
-
-    await pool.query(
-        "UPDATE users SET password_hash = $1 WHERE id = $2",
-        [hashedPassword, userCheck.rows[0].id]
-    );
-
-    res.json({ message: "Hasło zostało pomyślnie zmienione. Możesz się teraz zalogować." });
-  } catch (err) {
-    console.error("Błąd podczas zmiany hasła:", err.message);
-    res.status(500).json({ error: "Błąd serwera podczas zmiany hasła." });
-  }
-});
-
 // POBIERANIE AKTUALNYCH DANYCH ZALOGOWANEGO UŻYTKOWNIKA
 app.get("/api/auth/me", requireAuth, async (req, res) => {
   try {
@@ -459,6 +416,38 @@ app.get("/api/reviews", async (req, res) => {
   } catch (err) {
     console.error("Błąd pobierania wszystkich ocen:", err.message);
     res.status(500).json({ error: "Błąd serwera podczas pobierania opinii." });
+  }
+});
+
+// Ranking potraw na podstawie ocen użytkowników
+app.get("/api/dishes/ranking", async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT
+        d.id,
+        d.name,
+        d.description,
+        d.price,
+        d.tag,
+        d.image_url,
+        c.name AS category_name,
+        COUNT(r.id)::int AS reviews_count,
+        COALESCE(ROUND(AVG(r.rating)::numeric, 1), 0)::float AS average_rating
+      FROM dishes d
+      JOIN categories c ON d.category_id = c.id
+      LEFT JOIN dish_reviews r ON r.dish_id = d.id
+      WHERE d.is_available = TRUE
+      GROUP BY d.id, c.name
+      ORDER BY
+        CASE WHEN COUNT(r.id) > 0 THEN 0 ELSE 1 END,
+        average_rating DESC,
+        reviews_count DESC,
+        d.id ASC;
+    `);
+    res.json(result.rows);
+  } catch (err) {
+    console.error("Błąd pobierania rankingu potraw:", err.message);
+    res.status(500).json({ error: "Błąd serwera podczas pobierania rankingu." });
   }
 });
 

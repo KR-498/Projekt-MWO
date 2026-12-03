@@ -31,6 +31,7 @@ export default function Navbar() {
                 <div className="nav-links">
                     <NavLink to="/" end className={({ isActive }) => isActive ? "nav-reserve" : ""}>Główna</NavLink>
                     <NavLink to="/menu" className={({ isActive }) => isActive ? "nav-reserve" : ""}>Menu</NavLink>
+                    <NavLink to="/ranking" className={({ isActive }) => isActive ? "nav-reserve" : ""}>Ranking</NavLink>
                     <NavLink to="/about" className={({ isActive }) => isActive ? "nav-reserve" : ""}>O&nbsp;nas</NavLink>
                     <NavLink to="/reservation" className={({ isActive }) => isActive ? "nav-reserve" : ""}>Rezerwacje</NavLink>
                     <NavLink to="/kontakt" className={({ isActive }) => isActive ? "nav-reserve" : ""}>Kontakt</NavLink>
