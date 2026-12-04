@@ -37,7 +37,7 @@ app.get("/api/dishes", async (req, res) => {
         c.name AS category_name,
         c.display_order
       FROM dishes d
-      JOIN categories c ON d.category_id = c.id
+             JOIN categories c ON d.category_id = c.id
       WHERE d.is_available = TRUE
       ORDER BY c.display_order, d.id;
     `;
@@ -61,8 +61,8 @@ app.get("/api/opening-hours", async (req, res) => {
   } catch (err) {
     console.error("Błąd podczas pobierania godzin otwarcia:", err.message);
     res
-      .status(500)
-      .json({ error: "Błąd serwera podczas pobierania godzin otwarcia" });
+        .status(500)
+        .json({ error: "Błąd serwera podczas pobierania godzin otwarcia" });
   }
 });
 
@@ -121,17 +121,17 @@ function requireAuth(req, res, next) {
     next();
   } catch {
     return res
-      .status(401)
-      .json({ error: "Sesja wygasła lub nieprawidłowy token." });
+        .status(401)
+        .json({ error: "Sesja wygasła lub nieprawidłowy token." });
   }
 }
 
 // Middleware: wymaga roli administratora (konto admin@admin.com)
 function requireAdmin(req, res, next) {
   if (
-    !req.user ||
-    req.user.role !== "admin" ||
-    String(req.user.email || "").toLowerCase() !== "admin@admin.com"
+      !req.user ||
+      req.user.role !== "admin" ||
+      String(req.user.email || "").toLowerCase() !== "admin@admin.com"
   ) {
     return res.status(403).json({ error: "Brak uprawnień administratora." });
   }
@@ -195,10 +195,10 @@ app.put("/api/opening-hours", requireAuth, requireAdmin, async (req, res) => {
     if (!day.isOpen) continue;
     const prev = groupedRows.at(-1);
     if (
-      prev &&
-      prev.endIso === day.iso - 1 &&
-      prev.openTime === day.openTime &&
-      prev.closeTime === day.closeTime
+        prev &&
+        prev.endIso === day.iso - 1 &&
+        prev.openTime === day.openTime &&
+        prev.closeTime === day.closeTime
     ) {
       prev.endIso = day.iso;
       prev.endLabel = day.rangeEnd;
@@ -223,12 +223,12 @@ app.put("/api/opening-hours", requireAuth, requireAdmin, async (req, res) => {
     for (let i = 0; i < groupedRows.length; i++) {
       const g = groupedRows[i];
       const daysLabel =
-        g.startIso === g.endIso ? g.startLabel : `${g.startLabel}–${g.endLabel}`;
+          g.startIso === g.endIso ? g.startLabel : `${g.startLabel}–${g.endLabel}`;
       const insertRes = await client.query(
-        `INSERT INTO opening_hours (days_label, open_time, close_time, display_order)
-         VALUES ($1, $2, $3, $4)
-         RETURNING id, days_label, open_time, close_time, display_order`,
-        [daysLabel, g.openTime, g.closeTime, i + 1],
+          `INSERT INTO opening_hours (days_label, open_time, close_time, display_order)
+           VALUES ($1, $2, $3, $4)
+             RETURNING id, days_label, open_time, close_time, display_order`,
+          [daysLabel, g.openTime, g.closeTime, i + 1],
       );
       insertedRows.push(insertRes.rows[0]);
     }
@@ -267,25 +267,25 @@ app.post("/api/auth/register", async (req, res) => {
     ]);
     if (existing.rows.length > 0) {
       return res
-        .status(409)
-        .json({ error: "Konto z tym adresem e-mail już istnieje." });
+          .status(409)
+          .json({ error: "Konto z tym adresem e-mail już istnieje." });
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
     const result = await pool.query(
-      `INSERT INTO users (name, email, phone, password_hash, role)
-       VALUES ($1, $2, $3, $4, 'customer')
-       RETURNING id, name, email, phone, role, default_street, default_city`,
-      [name.trim(), normalizedEmail, phone ? phone.trim() : null, passwordHash],
+        `INSERT INTO users (name, email, phone, password_hash, role)
+         VALUES ($1, $2, $3, $4, 'customer')
+           RETURNING id, name, email, phone, role, default_street, default_city`,
+        [name.trim(), normalizedEmail, phone ? phone.trim() : null, passwordHash],
     );
 
     const user = result.rows.at(0);
     const token = jwt.sign(
-      { id: user.id, email: user.email, role: user.role },
-      JWT_SECRET,
-      {
-        expiresIn: "7d",
-      },
+        { id: user.id, email: user.email, role: user.role },
+        JWT_SECRET,
+        {
+          expiresIn: "7d",
+        },
     );
 
     res.status(201).json({ token, user });
@@ -315,8 +315,8 @@ app.post("/api/auth/login", async (req, res) => {
     }
 
     const isPasswordValid = await bcrypt.compare(
-      password,
-      userRow.password_hash,
+        password,
+        userRow.password_hash,
     );
     if (!isPasswordValid) {
       return res.status(401).json({ error: "Nieprawidłowy e-mail lub hasło." });
@@ -333,11 +333,11 @@ app.post("/api/auth/login", async (req, res) => {
     };
 
     const token = jwt.sign(
-      { id: user.id, email: user.email, role: user.role },
-      JWT_SECRET,
-      {
-        expiresIn: "7d",
-      },
+        { id: user.id, email: user.email, role: user.role },
+        JWT_SECRET,
+        {
+          expiresIn: "7d",
+        },
     );
 
     res.json({ token, user });
@@ -347,12 +347,55 @@ app.post("/api/auth/login", async (req, res) => {
   }
 });
 
+// POST /api/auth/reset-password - uproszczona zmiana hasła po adresie e-mail
+app.post("/api/auth/reset-password", async (req, res) => {
+  try {
+    const email = String(req.body.email || "").trim().toLowerCase();
+    const newPassword = String(req.body.newPassword || "");
+
+    if (!email || !newPassword) {
+      return res
+          .status(400)
+          .json({ error: "Podaj adres e-mail oraz nowe hasło." });
+    }
+
+    if (newPassword.length < 6) {
+      return res
+          .status(400)
+          .json({ error: "Nowe hasło musi mieć co najmniej 6 znaków." });
+    }
+
+    const userCheck = await pool.query(
+        "SELECT id FROM users WHERE LOWER(email) = $1",
+        [email]
+    );
+
+    if (userCheck.rows.length === 0) {
+      return res
+          .status(400)
+          .json({ error: "Nie znaleziono konta powiązanego z tym adresem e-mail." });
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+
+    await pool.query(
+        "UPDATE users SET password_hash = $1 WHERE id = $2",
+        [hashedPassword, userCheck.rows[0].id]
+    );
+
+    res.json({ message: "Hasło zostało pomyślnie zmienione. Możesz się teraz zalogować." });
+  } catch (err) {
+    console.error("Błąd podczas zmiany hasła:", err.message);
+    res.status(500).json({ error: "Błąd serwera podczas zmiany hasła." });
+  }
+});
+
 // POBIERANIE AKTUALNYCH DANYCH ZALOGOWANEGO UŻYTKOWNIKA
 app.get("/api/auth/me", requireAuth, async (req, res) => {
   try {
     const result = await pool.query(
-      "SELECT id, name, email, phone, role, default_street, default_city FROM users WHERE id = $1",
-      [req.user.id],
+        "SELECT id, name, email, phone, role, default_street, default_city FROM users WHERE id = $1",
+        [req.user.id],
     );
     const user = result.rows.at(0);
     if (!user)
@@ -376,20 +419,20 @@ app.get("/api/dishes/:dishId/reviews", async (req, res) => {
 
   try {
     const reviewsResult = await pool.query(
-      `SELECT id, dish_id, dish_name, user_id, user_name, user_email, rating, comment, created_at
-       FROM dish_reviews
-       WHERE dish_id = $1
-       ORDER BY created_at DESC;`,
-      [dishId],
+        `SELECT id, dish_id, dish_name, user_id, user_name, user_email, rating, comment, created_at
+         FROM dish_reviews
+         WHERE dish_id = $1
+         ORDER BY created_at DESC;`,
+        [dishId],
     );
 
     const statsResult = await pool.query(
-      `SELECT
-         COUNT(*)::int AS reviews_count,
-         COALESCE(ROUND(AVG(rating)::numeric, 1), 0)::float AS average_rating
-       FROM dish_reviews
-       WHERE dish_id = $1;`,
-      [dishId],
+        `SELECT
+           COUNT(*)::int AS reviews_count,
+           COALESCE(ROUND(AVG(rating)::numeric, 1), 0)::float AS average_rating
+         FROM dish_reviews
+         WHERE dish_id = $1;`,
+        [dishId],
     );
 
     res.json({
@@ -408,9 +451,9 @@ app.get("/api/dishes/:dishId/reviews", async (req, res) => {
 app.get("/api/reviews", async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT id, dish_id, dish_name, user_id, user_name, user_email, rating, comment, created_at
-       FROM dish_reviews
-       ORDER BY created_at DESC;`,
+        `SELECT id, dish_id, dish_name, user_id, user_name, user_email, rating, comment, created_at
+         FROM dish_reviews
+         ORDER BY created_at DESC;`,
     );
     res.json(result.rows);
   } catch (err) {
@@ -463,14 +506,14 @@ app.post("/api/dishes/:dishId/reviews", requireAuth, async (req, res) => {
 
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
     return res
-      .status(400)
-      .json({ error: "Ocena musi być liczbą całkowitą od 1 do 5." });
+        .status(400)
+        .json({ error: "Ocena musi być liczbą całkowitą od 1 do 5." });
   }
 
   try {
     const dishResult = await pool.query(
-      "SELECT id, name FROM dishes WHERE id = $1",
-      [dishId],
+        "SELECT id, name FROM dishes WHERE id = $1",
+        [dishId],
     );
     const dish = dishResult.rows.at(0);
     if (!dish) {
@@ -478,8 +521,8 @@ app.post("/api/dishes/:dishId/reviews", requireAuth, async (req, res) => {
     }
 
     const userResult = await pool.query(
-      "SELECT id, name, email FROM users WHERE id = $1",
-      [req.user.id],
+        "SELECT id, name, email FROM users WHERE id = $1",
+        [req.user.id],
     );
     const user = userResult.rows.at(0);
     if (!user) {
@@ -488,8 +531,8 @@ app.post("/api/dishes/:dishId/reviews", requireAuth, async (req, res) => {
 
     // Sprawdzenie, czy użytkownik już ocenił to konkretne danie
     const existingReview = await pool.query(
-      "SELECT id FROM dish_reviews WHERE dish_id = $1 AND user_id = $2 LIMIT 1",
-      [dish.id, user.id],
+        "SELECT id FROM dish_reviews WHERE dish_id = $1 AND user_id = $2 LIMIT 1",
+        [dish.id, user.id],
     );
     if (existingReview.rows.length > 0) {
       return res.status(409).json({
@@ -498,10 +541,10 @@ app.post("/api/dishes/:dishId/reviews", requireAuth, async (req, res) => {
     }
 
     const insertResult = await pool.query(
-      `INSERT INTO dish_reviews (dish_id, dish_name, user_id, user_name, user_email, rating, comment)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       RETURNING id, dish_id, dish_name, user_id, user_name, user_email, rating, comment, created_at;`,
-      [dish.id, dish.name, user.id, user.name, user.email, rating, comment || null],
+        `INSERT INTO dish_reviews (dish_id, dish_name, user_id, user_name, user_email, rating, comment)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+           RETURNING id, dish_id, dish_name, user_id, user_name, user_email, rating, comment, created_at;`,
+        [dish.id, dish.name, user.id, user.name, user.email, rating, comment || null],
     );
 
     res.status(201).json({
@@ -517,8 +560,8 @@ app.post("/api/dishes/:dishId/reviews", requireAuth, async (req, res) => {
     }
     console.error("Błąd podczas zapisywania oceny:", err.message);
     res
-      .status(500)
-      .json({ error: "Błąd serwera podczas zapisywania oceny dania." });
+        .status(500)
+        .json({ error: "Błąd serwera podczas zapisywania oceny dania." });
   }
 });
 
@@ -531,8 +574,8 @@ app.delete("/api/reviews/:id", requireAuth, requireAdmin, async (req, res) => {
 
   try {
     const deleteResult = await pool.query(
-      "DELETE FROM dish_reviews WHERE id = $1 RETURNING id",
-      [reviewId],
+        "DELETE FROM dish_reviews WHERE id = $1 RETURNING id",
+        [reviewId],
     );
     if (deleteResult.rows.length === 0) {
       return res.status(404).json({ error: "Nie znaleziono takiej opinii." });
@@ -566,16 +609,16 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
   }
   if (!customerName || !customerPhone || !scheduledDate || !scheduledTime) {
     return res
-      .status(400)
-      .json({ error: "Uzupełnij imię, telefon, datę oraz godzinę." });
+        .status(400)
+        .json({ error: "Uzupełnij imię, telefon, datę oraz godzinę." });
   }
   if (
-    deliveryType === "delivery" &&
-    (!deliveryStreet?.trim() || !deliveryCity?.trim())
+      deliveryType === "delivery" &&
+      (!deliveryStreet?.trim() || !deliveryCity?.trim())
   ) {
     return res
-      .status(400)
-      .json({ error: "Podaj pełny adres dostawy (ulica i miasto)." });
+        .status(400)
+        .json({ error: "Podaj pełny adres dostawy (ulica i miasto)." });
   }
 
   if (isDateTimeInPast(scheduledDate, scheduledTime)) {
@@ -590,7 +633,7 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
   if (targetDateTime < minPreparationTime) {
     return res.status(400).json({
       error:
-        "Potrzebujemy minimum 45 minut na przygotowanie zamówienia. Wybierz późniejszą godzinę.",
+          "Potrzebujemy minimum 45 minut na przygotowanie zamówienia. Wybierz późniejszą godzinę.",
     });
   }
 
@@ -600,7 +643,7 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
     if (!openingHours) {
       return res.status(400).json({
         error:
-          "W wybranym dniu restauracja jest zamknięta. Wybierz inny termin.",
+            "W wybranym dniu restauracja jest zamknięta. Wybierz inny termin.",
       });
     }
 
@@ -627,7 +670,7 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
 
     const itemsSubtotal = items.reduce((sum, item) => {
       const unitPrice = parseSafeNumber(
-        item.price ??
+          item.price ??
           item.unit_price ??
           item.total_price / (item.quantity || 1),
       );
@@ -636,7 +679,7 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
     }, 0);
 
     const deliveryFee =
-      deliveryType === "delivery" && itemsSubtotal < 150 ? 15.0 : 0.0;
+        deliveryType === "delivery" && itemsSubtotal < 150 ? 15.0 : 0.0;
     const finalTotalPrice = Number((itemsSubtotal + deliveryFee).toFixed(2));
 
     const client = await pool.connect();
@@ -651,7 +694,7 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
           scheduled_date, scheduled_time, user_id
         )
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-        RETURNING id;
+          RETURNING id;
       `;
 
       const orderValues = [
@@ -664,8 +707,8 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
         deliveryType === "delivery" ? deliveryStreet.trim() : null,
         deliveryType === "delivery" ? deliveryCity.trim() : null,
         deliveryType === "delivery" && deliveryNotes
-          ? deliveryNotes.trim()
-          : null,
+            ? deliveryNotes.trim()
+            : null,
         scheduledDate,
         scheduledTime,
         req.user ? req.user.id : null,
@@ -709,12 +752,12 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
             finalTotalPrice,
           });
           console.log(
-            `Potwierdzenie zamówienia wysłane na: ${customerEmail.trim()}`,
+              `Potwierdzenie zamówienia wysłane na: ${customerEmail.trim()}`,
           );
         } catch (emailErr) {
           console.error(
-            "Błąd podczas wysyłania e-maila z zamówieniem:",
-            emailErr.message,
+              "Błąd podczas wysyłania e-maila z zamówieniem:",
+              emailErr.message,
           );
         }
       }
@@ -733,8 +776,8 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
   } catch (err) {
     console.error("Błąd podczas zapisywania zamówienia:", err.message);
     res
-      .status(500)
-      .json({ error: "Wystąpił błąd serwera podczas składania zamówienia." });
+        .status(500)
+        .json({ error: "Wystąpił błąd serwera podczas składania zamówienia." });
   }
 });
 
@@ -746,16 +789,16 @@ function timeToMinutes(timeStr) {
 function isDateTimeInPast(dateStr, timeStr) {
   const [year, month, day] = String(dateStr).split("-").map(Number);
   const [hours, minutes] = String(timeStr || "00:00")
-    .split(":")
-    .map(Number);
+      .split(":")
+      .map(Number);
   const target = new Date(year, month - 1, day, hours || 0, minutes || 0, 0);
   return target < new Date();
 }
 
 function parseIsoDayName(str) {
   const s = String(str || "")
-    .trim()
-    .toLowerCase();
+      .trim()
+      .toLowerCase();
   if (s.startsWith("pon")) return 1;
   if (s.startsWith("wt")) return 2;
   if (s.startsWith("śr") || s.startsWith("sr")) return 3;
@@ -773,8 +816,8 @@ function doesLabelMatchDay(daysLabel, isoDay) {
     const end = parseIsoDayName(parts[1]);
     if (start !== null && end !== null) {
       return start <= end
-        ? isoDay >= start && isoDay <= end
-        : isoDay >= start || isoDay <= end;
+          ? isoDay >= start && isoDay <= end
+          : isoDay >= start || isoDay <= end;
     }
   }
   const single = parseIsoDayName(parts[0]);
@@ -787,7 +830,7 @@ async function getOpeningHours(dateStr) {
   const isoDay = jsDay === 0 ? 7 : jsDay;
 
   const result = await pool.query(
-    "SELECT days_label, open_time, close_time FROM opening_hours ORDER BY display_order, id",
+      "SELECT days_label, open_time, close_time FROM opening_hours ORDER BY display_order, id",
   );
 
   for (const row of result.rows) {
@@ -805,21 +848,21 @@ async function getOpeningHours(dateStr) {
 }
 
 async function sendReservationEmail({
-  name,
-  email,
-  reservationDate,
-  reservationTime,
-  guestsCount,
-  assignedTable,
-}) {
+                                      name,
+                                      email,
+                                      reservationDate,
+                                      reservationTime,
+                                      guestsCount,
+                                      assignedTable,
+                                    }) {
   const configResult = await pool.query(
-    "SELECT email_user, email_pass, email_from FROM email_config LIMIT 1",
+      "SELECT email_user, email_pass, email_from FROM email_config LIMIT 1",
   );
   const config = configResult.rows[0];
 
   if (!config || !config.email_user || !config.email_pass) {
     console.warn(
-      "Brak konfiguracji e-mail w tabeli email_config – pominięto wysyłkę maila",
+        "Brak konfiguracji e-mail w tabeli email_config – pominięto wysyłkę maila",
     );
     return;
   }
@@ -855,28 +898,28 @@ async function sendReservationEmail({
 }
 
 async function sendOrderEmail({
-  orderId,
-  customerName,
-  customerEmail,
-  customerPhone,
-  deliveryType,
-  deliveryStreet,
-  deliveryCity,
-  deliveryNotes,
-  deliveryFee,
-  scheduledDate,
-  scheduledTime,
-  items,
-  finalTotalPrice,
-}) {
+                                orderId,
+                                customerName,
+                                customerEmail,
+                                customerPhone,
+                                deliveryType,
+                                deliveryStreet,
+                                deliveryCity,
+                                deliveryNotes,
+                                deliveryFee,
+                                scheduledDate,
+                                scheduledTime,
+                                items,
+                                finalTotalPrice,
+                              }) {
   const configResult = await pool.query(
-    "SELECT email_user, email_pass, email_from FROM email_config LIMIT 1",
+      "SELECT email_user, email_pass, email_from FROM email_config LIMIT 1",
   );
   const config = configResult.rows[0];
 
   if (!config || !config.email_user || !config.email_pass) {
     console.warn(
-      "Brak konfiguracji e-mail w tabeli email_config – pominięto wysyłkę maila",
+        "Brak konfiguracji e-mail w tabeli email_config – pominięto wysyłkę maila",
     );
     return;
   }
@@ -892,24 +935,24 @@ async function sendOrderEmail({
   });
 
   const itemsListHtml = items
-    .map(
-      (item) =>
-        `<li><strong>${item.dish_name || item.name}</strong> × ${item.quantity} — ${(
-          Number(item.price) * Number(item.quantity)
-        ).toFixed(2)} zł${
-          item.special_notes || item.notes
-            ? ` <em>(${item.special_notes || item.notes})</em>`
-            : ""
-        }</li>`,
-    )
-    .join("");
+      .map(
+          (item) =>
+              `<li><strong>${item.dish_name || item.name}</strong> × ${item.quantity} — ${(
+                  Number(item.price) * Number(item.quantity)
+              ).toFixed(2)} zł${
+                  item.special_notes || item.notes
+                      ? ` <em>(${item.special_notes || item.notes})</em>`
+                      : ""
+              }</li>`,
+      )
+      .join("");
 
   const deliveryDetailsHtml =
-    deliveryType === "delivery"
-      ? `<li><strong>Sposób realizacji:</strong> Dostawa (${deliveryStreet}, ${deliveryCity})</li>
+      deliveryType === "delivery"
+          ? `<li><strong>Sposób realizacji:</strong> Dostawa (${deliveryStreet}, ${deliveryCity})</li>
          ${deliveryNotes ? `<li><strong>Uwagi dla kuriera:</strong> ${deliveryNotes}</li>` : ""}
          <li><strong>Koszt dostawy:</strong> ${deliveryFee === 0 ? "Gratis" : `${deliveryFee.toFixed(2)} zł`}</li>`
-      : `<li><strong>Sposób realizacji:</strong> Odbiór osobisty w restauracji</li>`;
+          : `<li><strong>Sposób realizacji:</strong> Odbiór osobisty w restauracji</li>`;
 
   await transporter.sendMail({
     from: `"Restauracja" <${config.email_from || config.email_user}>`,
@@ -953,16 +996,16 @@ app.post("/api/reservations", async (req, res) => {
   const guestsCount = Number(guests);
 
   if (
-    !name ||
-    !email ||
-    !phone ||
-    !reservationDate ||
-    !reservationTime ||
-    !guestsCount
+      !name ||
+      !email ||
+      !phone ||
+      !reservationDate ||
+      !reservationTime ||
+      !guestsCount
   ) {
     return res
-      .status(400)
-      .json({ error: "Wszystkie pola rezerwacji są wymagane." });
+        .status(400)
+        .json({ error: "Wszystkie pola rezerwacji są wymagane." });
   }
 
   if (isDateTimeInPast(reservationDate, reservationTime)) {
@@ -993,11 +1036,11 @@ app.post("/api/reservations", async (req, res) => {
     }
 
     const existingResult = await pool.query(
-      `SELECT table_number, reservation_time
-       FROM reservations
-       WHERE reservation_date = $1
-         AND table_number IS NOT NULL`,
-      [reservationDate],
+        `SELECT table_number, reservation_time
+         FROM reservations
+         WHERE reservation_date = $1
+           AND table_number IS NOT NULL`,
+        [reservationDate],
     );
 
     const reservationsByTable = new Map();
@@ -1007,8 +1050,8 @@ app.post("/api/reservations", async (req, res) => {
         reservationsByTable.set(tableNum, []);
       }
       reservationsByTable
-        .get(tableNum)
-        .push(timeToMinutes(row.reservation_time));
+          .get(tableNum)
+          .push(timeToMinutes(row.reservation_time));
     }
 
     const unusedTables = [];
@@ -1021,8 +1064,8 @@ app.post("/api/reservations", async (req, res) => {
         unusedTables.push(tableNum);
       } else {
         const hasConflict = bookedTimes.some(
-          (bookedMinutes) =>
-            Math.abs(bookedMinutes - requestedMinutes) < MIN_DIFF_MINUTES,
+            (bookedMinutes) =>
+                Math.abs(bookedMinutes - requestedMinutes) < MIN_DIFF_MINUTES,
         );
         if (!hasConflict) {
           reusableTables.push(tableNum);
@@ -1031,12 +1074,12 @@ app.post("/api/reservations", async (req, res) => {
     }
 
     const candidateTables =
-      unusedTables.length > 0 ? unusedTables : reusableTables;
+        unusedTables.length > 0 ? unusedTables : reusableTables;
 
     if (candidateTables.length === 0) {
       return res.status(409).json({
         error:
-          "Brak wolnych stolików na wybraną godzinę (wymagany odstęp min. 3 godz.). Prosimy wybrać inną godzinę.",
+            "Brak wolnych stolików na wybraną godzinę (wymagany odstęp min. 3 godz.). Prosimy wybrać inną godzinę.",
       });
     }
 
@@ -1046,7 +1089,7 @@ app.post("/api/reservations", async (req, res) => {
     const insertQuery = `
       INSERT INTO reservations (name, email, phone, reservation_date, reservation_time, guests, table_number)
       VALUES ($1, $2, $3, $4, $5, $6, $7)
-      RETURNING *;
+        RETURNING *;
     `;
     const values = [
       name,
@@ -1070,8 +1113,8 @@ app.post("/api/reservations", async (req, res) => {
       });
     } catch (emailErr) {
       console.error(
-        "Błąd podczas wysyłania e-maila z potwierdzeniem:",
-        emailErr.message,
+          "Błąd podczas wysyłania e-maila z potwierdzeniem:",
+          emailErr.message,
       );
     }
 
@@ -1083,13 +1126,13 @@ app.post("/api/reservations", async (req, res) => {
   } catch (err) {
     console.error("Błąd podczas zapisywania rezerwacji:", err.message);
     res
-      .status(500)
-      .json({ error: "Wystąpił błąd serwera podczas zapisywania rezerwacji." });
+        .status(500)
+        .json({ error: "Wystąpił błąd serwera podczas zapisywania rezerwacji." });
   }
 });
 
 app.listen(PORT, () => {
   console.log(
-    `Serwer połączony z chmurą działa na porcie http://localhost:${PORT}`,
+      `Serwer połączony z chmurą działa na porcie http://localhost:${PORT}`,
   );
 });
