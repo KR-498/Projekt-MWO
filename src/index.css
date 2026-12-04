@@ -2227,3 +2227,136 @@ body.subpage .lang-switch .lang-switch__option.is-active {
     font-size: 0.65rem;
   }
 }
+
+/* ==========================================================================
+    RANKING POTRAW
+   ========================================================================== */
+.ranking__controls {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 1rem;
+}
+
+.ranking__checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.ranking-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.ranking-item {
+  display: grid;
+  grid-template-columns: 48px 84px 1fr auto;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid rgba(36, 32, 28, 0.12);
+  border-radius: 12px;
+  background: #fffdf9;
+}
+
+.ranking-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.95rem;
+  background: #f1ece4;
+  color: #24201c;
+}
+
+.ranking-badge--top1 {
+  background: #d4af37;
+  color: #fff;
+}
+
+.ranking-badge--top2 {
+  background: #a8a9ad;
+  color: #fff;
+}
+
+.ranking-badge--top3 {
+  background: #cd7f32;
+  color: #fff;
+}
+
+.ranking-item__img {
+  width: 84px;
+  height: 84px;
+  object-fit: cover;
+  border-radius: 10px;
+}
+
+.ranking-item__top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.ranking-item__top h3 {
+  margin: 0;
+}
+
+.ranking-item__desc {
+  margin: 0.35rem 0 0.5rem;
+  font-size: 0.92rem;
+  opacity: 0.85;
+}
+
+.ranking-item__score {
+  font-weight: 600;
+  color: #b8860b;
+}
+
+.ranking-item__no-score {
+  font-size: 0.88rem;
+  opacity: 0.65;
+}
+
+.ranking-item__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.ranking-item__btn {
+  padding: 0.45rem 0.9rem;
+  border: none;
+  border-radius: 8px;
+  background: #6b1d24;
+  color: #fff;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.ranking-item__btn:hover {
+  opacity: 0.92;
+}
+
+@media (max-width: 700px) {
+  .ranking-item {
+    grid-template-columns: 40px 64px 1fr;
+  }
+
+  .ranking-item__actions {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+  }
+}
