@@ -10,24 +10,26 @@ export function CartProvider({ children }) {
     // Funkcja dodawania do koszyka – przygotowana na strukturę z modalu menu
     const addToCart = (newItem) => {
         setCartItems((prevItems) => {
-            // Sprawdzamy, czy identyczna pozycja (to samo ID i te same uwagi) jest już w koszyku
             const existingItemIndex = prevItems.findIndex(
                 (item) => item.dish_id === newItem.dish_id && item.special_notes === newItem.special_notes
             );
 
             if (existingItemIndex > -1) {
-                const updatedItems = [...prevItems];
-                const existingItem = updatedItems[existingItemIndex];
-                
-                existingItem.quantity += newItem.quantity;
-                existingItem.total_price = existingItem.price * existingItem.quantity;
-                
-                return updatedItems;
+                return prevItems.map((item, index) => {
+                    if (index !== existingItemIndex) return item;
+                    const updatedQty = item.quantity + newItem.quantity;
+                    return {
+                        ...item,
+                        quantity: updatedQty,
+                        total_price: item.price * updatedQty,
+                    };
+                });
             }
 
-            return [...prevItems, newItem];
+            return [...prevItems, { ...newItem }];
         });
     };
+
 
     const updateQuantity = (dishId, specialNotes, newQuantity) => {
         if (newQuantity < 1) {
