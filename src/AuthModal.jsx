@@ -1,11 +1,21 @@
 import { useState } from 'react';
 import { useAuth } from './AuthContext';
 
+const PASSWORD_RULES = [
+    { id: 'len', label: 'Minimum 8 znaków', test: (pwd) => pwd.length >= 8 },
+    { id: 'upper', label: 'Przynajmniej jedna wielka litera', test: (pwd) => /[A-ZĄĆĘŁŃÓŚŹŻ]/.test(pwd) },
+    { id: 'lower', label: 'Przynajmniej jedna mała litera', test: (pwd) => /[a-ząćęłńóśźż]/.test(pwd) },
+    { id: 'digit', label: 'Przynajmniej jedna cyfra', test: (pwd) => /\d/.test(pwd) },
+    { id: 'special', label: 'Przynajmniej jeden znak specjalny (!@#$...)', test: (pwd) => /[^A-Za-z0-9ĄĆĘŁŃÓŚŹŻąćęłńóśźż\s]/.test(pwd) },
+];
+
 export default function AuthModal() {
     const { isAuthModalOpen, setIsAuthModalOpen, login, register } = useAuth();
     const [mode, setMode] = useState('login'); // 'login' | 'register' | 'reset'
     const [name, setName] = useState('');
     const [email, setEmail] = useState('');
+    const [phonePrefix, setPhonePrefix] = useState('+48');
+    const [customPrefix, setCustomPrefix] = useState('+');
     const [phone, setPhone] = useState('');
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
@@ -14,6 +24,24 @@ export default function AuthModal() {
     const [loading, setLoading] = useState(false);
 
     if (!isAuthModalOpen) return null;
+
+    const handleCustomPrefixChange = (e) => {
+        const raw = e.target.value;
+        const digits = raw.replace(/\D/g, '').slice(0, 3);
+        if (digits.length > 0) {
+            setCustomPrefix(`+${digits}`);
+        } else if (raw.startsWith('+')) {
+            setCustomPrefix('+');
+        } else {
+            setCustomPrefix('');
+        }
+    };
+
+    const handlePhoneChange = (e) => {
+        const digits = e.target.value.replace(/\D/g, '').slice(0, 9);
+        const formatted = digits.match(/.{1,3}/g)?.join(' ') || '';
+        setPhone(formatted);
+    };
 
     const switchMode = (nextMode) => {
         setMode(nextMode);
@@ -27,6 +55,8 @@ export default function AuthModal() {
         setMode('login');
         setName('');
         setEmail('');
+        setPhonePrefix('+48');
+        setCustomPrefix('+');
         setPhone('');
         setPassword('');
         setConfirmPassword('');
@@ -40,9 +70,35 @@ export default function AuthModal() {
         setError(null);
         setSuccess(null);
 
+        // Walidacja siły hasła przy rejestracji oraz zmianie hasła
+        if (mode === 'register' || mode === 'reset') {
+            const failedRule = PASSWORD_RULES.find((rule) => !rule.test(password));
+            if (failedRule) {
+                setError(`Hasło nie spełnia wymagań: ${failedRule.label.toLowerCase()}.`);
+                return;
+            }
+        }
+
         if (mode === 'reset' && password !== confirmPassword) {
             setError('Wpisane hasła nie są identyczne.');
             return;
+        }
+
+        // Składanie numeru telefonu z prefiksem (jeśli użytkownik go podał)
+        let fullPhone = '';
+        if (mode === 'register' && phone.trim().length > 0) {
+            const digitsOnly = phone.replace(/\D/g, '');
+            if (digitsOnly.length !== 9) {
+                setError('Numer telefonu musi składać się z dokładnie 9 cyfr.');
+                return;
+            }
+            const activePrefix =
+                phonePrefix === 'other'
+                    ? customPrefix.trim().startsWith('+')
+                        ? customPrefix.trim()
+                        : `+${customPrefix.trim()}`
+                    : phonePrefix;
+            fullPhone = `${activePrefix} ${phone.trim()}`;
         }
 
         setLoading(true);
@@ -55,9 +111,11 @@ export default function AuthModal() {
                 setPhone('');
                 setPassword('');
             } else if (mode === 'register') {
-                await register(name, email, phone, password);
+                await register(name, email, fullPhone, password);
                 setName('');
                 setEmail('');
+                setPhonePrefix('+48');
+                setCustomPrefix('+');
                 setPhone('');
                 setPassword('');
             } else if (mode === 'reset') {
@@ -86,7 +144,6 @@ export default function AuthModal() {
             setLoading(false);
         }
     };
-
     const headingText =
         mode === 'login'
             ? 'Witaj ponownie'
@@ -110,7 +167,7 @@ export default function AuthModal() {
                 style={{
                     background: 'var(--cream)',
                     width: '100%',
-                    maxWidth: '420px',
+                    maxWidth: '440px',
                     margin: 'auto',
                     padding: '2rem',
                     borderRadius: '8px',
@@ -185,26 +242,97 @@ export default function AuthModal() {
 
                     {mode === 'register' && (
                         <div className="cart-planning__group">
-                            <label>Telefon (opcjonalnie)</label>
-                            <input
-                                type="tel"
-                                placeholder="+48 600 700 800"
-                                value={phone}
-                                onChange={(e) => setPhone(e.target.value)}
-                            />
+                            <label htmlFor="auth-phone">Telefon (opcjonalnie)</label>
+                            <div
+                                style={{
+                                    display: 'grid',
+                                    gridTemplateColumns: phonePrefix === 'other' ? '115px 75px 1fr' : '115px 1fr',
+                                    gap: '0.5rem',
+                                }}
+                            >
+                                <select
+                                    id="auth-phone-prefix"
+                                    value={phonePrefix}
+                                    onChange={(e) => setPhonePrefix(e.target.value)}
+                                    aria-label="Kierunkowy kraju"
+                                >
+                                    <option value="+48">🇵🇱 +48</option>
+                                    <option value="+49">🇩🇪 +49</option>
+                                    <option value="+44">🇬🇧 +44</option>
+                                    <option value="+39">🇮🇹 +39</option>
+                                    <option value="+380">🇺🇦 +380</option>
+                                    <option value="+420">🇨🇿 +420</option>
+                                    <option value="+421">🇸🇰 +421</option>
+                                    <option value="+33">🇫🇷 +33</option>
+                                    <option value="+34">🇪🇸 +34</option>
+                                    <option value="+1">🇺🇸 +1</option>
+                                    <option value="other">Inny</option>
+                                </select>
+                                {phonePrefix === 'other' && (
+                                    <input
+                                        type="text"
+                                        value={customPrefix}
+                                        onChange={handleCustomPrefixChange}
+                                        placeholder="+..."
+                                        maxLength={4}
+                                        pattern="\+\d{1,3}"
+                                        title="Znak + oraz od 1 do 3 cyfr (np. +351)"
+                                        aria-label="Własny prefiks kraju"
+                                        required
+                                    />
+                                )}
+                                <input
+                                    id="auth-phone"
+                                    type="tel"
+                                    value={phone}
+                                    onChange={handlePhoneChange}
+                                    placeholder="600 700 800"
+                                    autoComplete="tel-national"
+                                    maxLength={11}
+                                />
+                            </div>
                         </div>
                     )}
-
                     <div className="cart-planning__group">
                         <label>{mode === 'reset' ? 'Nowe hasło *' : 'Hasło *'}</label>
                         <input
                             type="password"
-                            placeholder="Minimum 6 znaków"
+                            placeholder={mode === 'login' ? 'Wpisz hasło' : 'Minimum 8 znaków'}
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
-                            minLength={6}
                             required
                         />
+
+                        {(mode === 'register' || mode === 'reset') && (
+                            <ul
+                                style={{
+                                    listStyle: 'none',
+                                    padding: '0.5rem 0.65rem',
+                                    margin: '0.4rem 0 0',
+                                    background: 'var(--sand)',
+                                    borderRadius: '4px',
+                                    fontSize: '0.74rem',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: '0.2rem',
+                                }}
+                            >
+                                {PASSWORD_RULES.map((rule) => {
+                                    const passed = rule.test(password);
+                                    return (
+                                        <li
+                                            key={rule.id}
+                                            style={{
+                                                color: passed ? '#2e7d32' : 'var(--muted)',
+                                                fontWeight: passed ? 600 : 400,
+                                            }}
+                                        >
+                                            {passed ? '✓' : '○'} {rule.label}
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        )}
 
                         {mode === 'login' && (
                             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.25rem' }}>
@@ -236,7 +364,6 @@ export default function AuthModal() {
                                 placeholder="Wpisz ponownie nowe hasło"
                                 value={confirmPassword}
                                 onChange={(e) => setConfirmPassword(e.target.value)}
-                                minLength={6}
                                 required
                             />
                         </div>
