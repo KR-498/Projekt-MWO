@@ -187,14 +187,58 @@ function OpeningHoursTab({ token, onClose }) {
   );
 }
 
+function formatPriceInputValue(value) {
+  const raw = String(value || "").replace(/[^\d.,]/g, "");
+  const sepMatch = raw.match(/[.,]/);
+  if (!sepMatch) {
+    return raw;
+  }
+  const sepIndex = sepMatch.index;
+  const sepChar = sepMatch[0];
+  const intPart = raw.slice(0, sepIndex).replace(/[.,]/g, "");
+  const decPart = raw
+    .slice(sepIndex + 1)
+    .replace(/[.,]/g, "")
+    .slice(0, 2);
+  return `${intPart}${sepChar}${decPart}`;
+}
+
+const ALLOWED_IMAGE_TYPES = [
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/avif",
+];
+
+function sortDishesList(list) {
+  return [...list].sort(
+    (a, b) =>
+      (Number(a.display_order) || 999) - (Number(b.display_order) || 999) ||
+      Number(a.id) - Number(b.id),
+  );
+}
+
 function DishesManagerTab({ token, onClose }) {
   const [dishes, setDishes] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [priceDrafts, setPriceDrafts] = useState({});
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+
+  const [editingId, setEditingId] = useState(null);
+  const [editDraft, setEditDraft] = useState({
+    name: "",
+    categoryId: "",
+    price: "",
+    description: "",
+    tag: "",
+    imageData: null,
+    imageName: "",
+  });
+  const [editError, setEditError] = useState(null);
+  const editFileInputRef = useRef(null);
 
   const [newName, setNewName] = useState("");
   const [newCategoryId, setNewCategoryId] = useState("");
@@ -231,12 +275,6 @@ function DishesManagerTab({ token, onClose }) {
         if (safeCategories.length > 0) {
           setNewCategoryId(String(safeCategories[0].id));
         }
-
-        const initialPrices = {};
-        for (const d of safeDishes) {
-          initialPrices[d.id] = Number(d.price).toFixed(2);
-        }
-        setPriceDrafts(initialPrices);
       })
       .catch((err) => {
         if (!cancelled) {
@@ -254,39 +292,180 @@ function DishesManagerTab({ token, onClose }) {
     };
   }, []);
 
-  const handlePriceSave = async (dish) => {
-    const rawDraft = priceDrafts[dish.id];
-    const parsed = Number(String(rawDraft ?? "").replace(",", "."));
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      setError(`Podaj poprawną cenę większą od 0 dla „${dish.name}”.`);
+  const openEditDish = (dish) => {
+    setError(null);
+    setSuccessMsg(null);
+    setEditError(null);
+    setConfirmDeleteId(null);
+
+    if (editingId === dish.id) {
+      setEditingId(null);
       return;
     }
 
+    const matchedCategory =
+      categories.find((c) => Number(c.id) === Number(dish.category_id)) ||
+      categories.find((c) => c.name === dish.category_name) ||
+      categories[0];
+
+    setEditDraft({
+      name: dish.name || "",
+      categoryId: matchedCategory ? String(matchedCategory.id) : "",
+      price: Number(dish.price).toFixed(2),
+      description: dish.description || "",
+      tag: dish.tag || "",
+      imageData: null,
+      imageName: "",
+    });
+    setEditingId(dish.id);
+  };
+
+  const cancelEditDish = () => {
+    setEditingId(null);
+    setEditError(null);
+    if (editFileInputRef.current) {
+      editFileInputRef.current.value = "";
+    }
+  };
+
+  const handleEditFileChange = (e) => {
+    setEditError(null);
+    const file = e.target.files?.[0];
+    if (!file) {
+      setEditDraft((prev) => ({ ...prev, imageData: null, imageName: "" }));
+      return;
+    }
+
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      setEditError("Wybierz plik graficzny w formacie JPG, PNG, WEBP lub AVIF.");
+      e.target.value = "";
+      return;
+    }
+
+    if (file.size > 6 * 1024 * 1024) {
+      setEditError("Maksymalny rozmiar zdjęcia to 6 MB.");
+      e.target.value = "";
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setEditDraft((prev) => ({
+          ...prev,
+          imageData: reader.result,
+          imageName: file.name,
+        }));
+      }
+    };
+    reader.onerror = () => {
+      setEditError("Nie udało się odczytać wybranego pliku.");
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const clearEditImage = () => {
+    setEditDraft((prev) => ({ ...prev, imageData: null, imageName: "" }));
+    if (editFileInputRef.current) {
+      editFileInputRef.current.value = "";
+    }
+  };
+
+  const handleEditSave = async (e, dish) => {
+    e.preventDefault();
+    setEditError(null);
     setError(null);
     setSuccessMsg(null);
+
+    const nameTrimmed = String(editDraft.name || "").trim();
+    if (!nameTrimmed || nameTrimmed.length > 100) {
+      setEditError("Podaj nazwę posiłku (maksymalnie 100 znaków).");
+      return;
+    }
+
+    if (!editDraft.categoryId) {
+      setEditError("Wybierz kategorię posiłku.");
+      return;
+    }
+
+    const priceTrimmed = String(editDraft.price || "").trim();
+    if (!/^\d+[.,]\d{2}$/.test(priceTrimmed)) {
+      setEditError(
+        "Cena musi mieć dokładnie 2 cyfry po przecinku (np. 39,00 lub 39.00).",
+      );
+      return;
+    }
+
+    const parsedPrice = Number(priceTrimmed.replace(",", "."));
+    if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+      setEditError("Podaj poprawną cenę większą od 0.");
+      return;
+    }
+
+    const descTrimmed = String(editDraft.description || "").trim();
+    if (!descTrimmed) {
+      setEditError("Podaj opis posiłku.");
+      return;
+    }
+
     setSavingId(dish.id);
 
     try {
+      const payload = {
+        name: nameTrimmed,
+        category_id: Number(editDraft.categoryId),
+        price: priceTrimmed,
+        description: descTrimmed,
+        tag: String(editDraft.tag || "").trim(),
+      };
+      if (editDraft.imageData) {
+        payload.image_data = editDraft.imageData;
+      }
+
       const res = await fetch(`${API_URL}/api/dishes/${dish.id}`, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ price: parsed }),
+        body: JSON.stringify(payload),
       });
 
       const data = await parseJsonResponse(res);
-      const updatedPrice = Number(data.dish?.price ?? parsed).toFixed(2);
+      const selectedCat = categories.find(
+        (c) => Number(c.id) === Number(editDraft.categoryId),
+      );
+
+      const mergedDish = {
+        ...dish,
+        ...(data.dish || {}),
+        name: data.dish?.name ?? nameTrimmed,
+        category_id: data.dish?.category_id ?? Number(editDraft.categoryId),
+        category_name:
+          data.dish?.category_name ?? selectedCat?.name ?? dish.category_name,
+        display_order:
+          data.dish?.display_order ??
+          selectedCat?.display_order ??
+          dish.display_order,
+        price: Number(data.dish?.price ?? parsedPrice).toFixed(2),
+        description: data.dish?.description ?? descTrimmed,
+        tag:
+          data.dish && "tag" in data.dish
+            ? data.dish.tag
+            : String(editDraft.tag || "").trim() || null,
+        image_url: data.dish?.image_url ?? dish.image_url,
+      };
 
       setDishes((prev) =>
-        prev.map((d) => (d.id === dish.id ? { ...d, price: updatedPrice } : d)),
+        sortDishesList(prev.map((d) => (d.id === dish.id ? mergedDish : d))),
       );
-      setPriceDrafts((prev) => ({ ...prev, [dish.id]: updatedPrice }));
-      setSuccessMsg(data.message || `Zapisano nową cenę dla „${dish.name}”.`);
+      setEditingId(null);
+      setSuccessMsg(
+        data.message || `Zapisano zmiany dla posiłku „${mergedDish.name}”.`,
+      );
       window.dispatchEvent(new Event("dishes-updated"));
     } catch (err) {
-      setError(err.message || "Nie udało się zapisać ceny.");
+      setEditError(err.message || "Nie udało się zapisać zmian posiłku.");
     } finally {
       setSavingId(null);
     }
@@ -302,14 +481,7 @@ function DishesManagerTab({ token, onClose }) {
       return;
     }
 
-    const allowedTypes = [
-      "image/jpeg",
-      "image/jpg",
-      "image/png",
-      "image/webp",
-      "image/avif",
-    ];
-    if (!allowedTypes.includes(file.type)) {
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
       setError("Wybierz plik graficzny w formacie JPG, PNG, WEBP lub AVIF.");
       e.target.value = "";
       return;
@@ -343,20 +515,7 @@ function DishesManagerTab({ token, onClose }) {
   };
 
   const handleNewPriceChange = (e) => {
-    const raw = e.target.value.replace(/[^\d.,]/g, "");
-    const sepMatch = raw.match(/[.,]/);
-    if (!sepMatch) {
-      setNewPrice(raw);
-      return;
-    }
-    const sepIndex = sepMatch.index;
-    const sepChar = sepMatch[0];
-    const intPart = raw.slice(0, sepIndex).replace(/[.,]/g, "");
-    const decPart = raw
-      .slice(sepIndex + 1)
-      .replace(/[.,]/g, "")
-      .slice(0, 2);
-    setNewPrice(`${intPart}${sepChar}${decPart}`);
+    setNewPrice(formatPriceInputValue(e.target.value));
   };
 
   const handleAddDish = async (e) => {
@@ -403,11 +562,7 @@ function DishesManagerTab({ token, onClose }) {
 
       const data = await parseJsonResponse(res);
       if (data.dish) {
-        setDishes((prev) => [...prev, data.dish]);
-        setPriceDrafts((prev) => ({
-          ...prev,
-          [data.dish.id]: Number(data.dish.price).toFixed(2),
-        }));
+        setDishes((prev) => sortDishesList([...prev, data.dish]));
       }
 
       setNewName("");
@@ -439,6 +594,9 @@ function DishesManagerTab({ token, onClose }) {
 
       const data = await parseJsonResponse(res);
       setDishes((prev) => prev.filter((d) => d.id !== dishId));
+      if (editingId === dishId) {
+        setEditingId(null);
+      }
       setConfirmDeleteId(null);
       setSuccessMsg(data.message || "Posiłek został usunięty z bazy.");
       window.dispatchEvent(new Event("dishes-updated"));
@@ -596,7 +754,7 @@ function DishesManagerTab({ token, onClose }) {
         <p className="admin-settings-modal__success">{successMsg}</p>
       )}
 
-      {/* LISTA ISTNIEJĄCYCH POSIŁKÓW (ZMIANA CENY + USUWANIE) */}
+      {/* LISTA ISTNIEJĄCYCH POSIŁKÓW (PEŁNA EDYCJA + USUWANIE) */}
       <h3
         className="admin-dishes__section-title"
         style={{ marginTop: "1.25rem" }}
@@ -606,82 +764,276 @@ function DishesManagerTab({ token, onClose }) {
 
       <div className="admin-dishes__list">
         {dishes.map((dish) => {
-          const currentDraft =
-            priceDrafts[dish.id] ?? Number(dish.price).toFixed(2);
-          const isPriceChanged =
-            Number(String(currentDraft).replace(",", ".")) !==
-            Number(dish.price);
+          const isEditing = editingId === dish.id;
           const isConfirming = confirmDeleteId === dish.id;
+          const previewSrc = isEditing
+            ? editDraft.imageData || dish.image_url
+            : dish.image_url;
 
           return (
-            <div key={dish.id} className="admin-dish-row">
-              <div className="admin-dish-row__info">
-                <strong className="admin-dish-row__name">{dish.name}</strong>
-                <span className="admin-dish-row__cat">
-                  {dish.category_name}
-                </span>
-              </div>
-
-              <div className="admin-dish-row__controls">
-                <div className="admin-dish-row__price-wrap">
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    className="admin-dish-row__price-input"
-                    value={currentDraft}
-                    onChange={(e) => {
-                      setError(null);
-                      setSuccessMsg(null);
-                      setPriceDrafts((prev) => ({
-                        ...prev,
-                        [dish.id]: e.target.value,
-                      }));
-                    }}
-                    aria-label={`Cena – ${dish.name}`}
-                  />
-                  <span className="admin-dish-row__currency">zł</span>
+            <div
+              key={dish.id}
+              className={`admin-dish-card ${isEditing ? "is-editing" : ""}`}
+            >
+              <div className="admin-dish-row">
+                <div className="admin-dish-row__lead">
+                  {dish.image_url && (
+                    <img
+                      src={dish.image_url}
+                      alt={dish.name}
+                      className="admin-dish-row__thumb"
+                    />
+                  )}
+                  <div className="admin-dish-row__info">
+                    <div className="admin-dish-row__title-line">
+                      <strong className="admin-dish-row__name">
+                        {dish.name}
+                      </strong>
+                      {dish.tag && (
+                        <span className="admin-dish-row__tag">{dish.tag}</span>
+                      )}
+                    </div>
+                    <span className="admin-dish-row__cat">
+                      {dish.category_name} · {Number(dish.price).toFixed(2)} zł
+                    </span>
+                  </div>
                 </div>
 
-                <button
-                  type="button"
-                  className="admin-dish-row__save-btn"
-                  disabled={!isPriceChanged || savingId === dish.id}
-                  onClick={() => handlePriceSave(dish)}
-                >
-                  {savingId === dish.id ? "..." : "Zapisz"}
-                </button>
-
-                {isConfirming ? (
-                  <div className="admin-dish-row__confirm">
-                    <button
-                      type="button"
-                      className="admin-dish-row__delete-confirm"
-                      disabled={deletingId === dish.id}
-                      onClick={() => handleDeleteDish(dish.id)}
-                    >
-                      {deletingId === dish.id ? "..." : "Potwierdź"}
-                    </button>
-                    <button
-                      type="button"
-                      className="admin-dish-row__delete-cancel"
-                      disabled={deletingId === dish.id}
-                      onClick={() => setConfirmDeleteId(null)}
-                      aria-label="Anuluj usuwanie"
-                    >
-                      ×
-                    </button>
-                  </div>
-                ) : (
+                <div className="admin-dish-row__controls">
                   <button
                     type="button"
-                    className="admin-dish-row__delete-btn"
-                    onClick={() => setConfirmDeleteId(dish.id)}
+                    className={`admin-dish-row__edit-btn ${isEditing ? "is-active" : ""}`}
+                    onClick={() => openEditDish(dish)}
                   >
-                    Usuń
+                    {isEditing ? "Zamknij" : "Edytuj"}
                   </button>
-                )}
+
+                  {isConfirming ? (
+                    <div className="admin-dish-row__confirm">
+                      <button
+                        type="button"
+                        className="admin-dish-row__delete-confirm"
+                        disabled={deletingId === dish.id}
+                        onClick={() => handleDeleteDish(dish.id)}
+                      >
+                        {deletingId === dish.id ? "..." : "Potwierdź"}
+                      </button>
+                      <button
+                        type="button"
+                        className="admin-dish-row__delete-cancel"
+                        disabled={deletingId === dish.id}
+                        onClick={() => setConfirmDeleteId(null)}
+                        aria-label="Anuluj usuwanie"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="admin-dish-row__delete-btn"
+                      onClick={() => {
+                        if (isEditing) setEditingId(null);
+                        setConfirmDeleteId(dish.id);
+                      }}
+                    >
+                      Usuń
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {isEditing && (
+                <form
+                  className="admin-dish-edit"
+                  onSubmit={(e) => handleEditSave(e, dish)}
+                >
+                  <div className="admin-dishes__grid-2">
+                    <div className="cart-planning__group">
+                      <label htmlFor={`edit-dish-name-${dish.id}`}>
+                        Nazwa posiłku *
+                      </label>
+                      <input
+                        id={`edit-dish-name-${dish.id}`}
+                        type="text"
+                        placeholder=""
+                        value={editDraft.name}
+                        onChange={(e) =>
+                          setEditDraft((prev) => ({
+                            ...prev,
+                            name: e.target.value,
+                          }))
+                        }
+                        maxLength={100}
+                        required
+                      />
+                    </div>
+
+                    <div className="cart-planning__group">
+                      <label htmlFor={`edit-dish-cat-${dish.id}`}>
+                        Kategoria *
+                      </label>
+                      <select
+                        id={`edit-dish-cat-${dish.id}`}
+                        value={editDraft.categoryId}
+                        onChange={(e) =>
+                          setEditDraft((prev) => ({
+                            ...prev,
+                            categoryId: e.target.value,
+                          }))
+                        }
+                        required
+                      >
+                        {categories.map((cat) => (
+                          <option key={cat.id} value={cat.id}>
+                            {cat.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="admin-dishes__grid-2">
+                    <div className="cart-planning__group">
+                      <label htmlFor={`edit-dish-price-${dish.id}`}>
+                        Cena (zł) *
+                      </label>
+                      <input
+                        id={`edit-dish-price-${dish.id}`}
+                        type="text"
+                        inputMode="decimal"
+                        pattern="^\d+[.,]\d{2}$"
+                        placeholder=""
+                        value={editDraft.price}
+                        onChange={(e) =>
+                          setEditDraft((prev) => ({
+                            ...prev,
+                            price: formatPriceInputValue(e.target.value),
+                          }))
+                        }
+                        required
+                      />
+                    </div>
+
+                    <div className="cart-planning__group">
+                      <label htmlFor={`edit-dish-tag-${dish.id}`}>
+                        Tag (opcjonalnie)
+                      </label>
+                      <input
+                        id={`edit-dish-tag-${dish.id}`}
+                        type="text"
+                        placeholder=""
+                        value={editDraft.tag}
+                        onChange={(e) =>
+                          setEditDraft((prev) => ({
+                            ...prev,
+                            tag: e.target.value,
+                          }))
+                        }
+                        maxLength={30}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="cart-planning__group">
+                    <label htmlFor={`edit-dish-img-${dish.id}`}>Zdjęcie</label>
+                    <div className="admin-dishes__upload">
+                      <input
+                        ref={editFileInputRef}
+                        id={`edit-dish-img-${dish.id}`}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/avif"
+                        onChange={handleEditFileChange}
+                        className="admin-dishes__file-input"
+                      />
+                      <label
+                        htmlFor={`edit-dish-img-${dish.id}`}
+                        className="admin-dishes__file-btn"
+                      >
+                        Zmień plik...
+                      </label>
+
+                      <div className="admin-dishes__preview">
+                        {previewSrc && (
+                          <img
+                            src={previewSrc}
+                            alt="Podgląd posiłku"
+                            className="admin-dishes__preview-img"
+                          />
+                        )}
+                        <span
+                          className="admin-dishes__file-name"
+                          title={editDraft.imageName || dish.image_url || ""}
+                        >
+                          {editDraft.imageData
+                            ? editDraft.imageName
+                            : "Obecne zdjęcie"}
+                        </span>
+                        {editDraft.imageData && (
+                          <button
+                            type="button"
+                            className="admin-dishes__file-clear"
+                            onClick={clearEditImage}
+                            aria-label="Przywróć poprzednie zdjęcie"
+                            title="Przywróć poprzednie zdjęcie"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    className="cart-planning__group"
+                    style={{ marginBottom: "0.75rem" }}
+                  >
+                    <label htmlFor={`edit-dish-desc-${dish.id}`}>
+                      Opis posiłku *
+                    </label>
+                    <input
+                      id={`edit-dish-desc-${dish.id}`}
+                      type="text"
+                      placeholder=""
+                      value={editDraft.description}
+                      onChange={(e) =>
+                        setEditDraft((prev) => ({
+                          ...prev,
+                          description: e.target.value,
+                        }))
+                      }
+                      required
+                    />
+                  </div>
+
+                  {editError && (
+                    <p
+                      className="cart-planning__error"
+                      style={{ marginBottom: "0.65rem" }}
+                    >
+                      {editError}
+                    </p>
+                  )}
+
+                  <div className="admin-dish-edit__actions">
+                    <button
+                      type="button"
+                      className="admin-settings-modal__cancel admin-dish-edit__cancel"
+                      onClick={cancelEditDish}
+                      disabled={savingId === dish.id}
+                    >
+                      Anuluj
+                    </button>
+                    <button
+                      type="submit"
+                      className="cart-sidebar__submit-btn admin-dishes__add-btn admin-dish-edit__save"
+                      disabled={savingId === dish.id}
+                    >
+                      {savingId === dish.id ? "Zapisywanie..." : "Zapisz zmiany"}
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
           );
         })}

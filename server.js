@@ -34,6 +34,7 @@ app.get("/api/dishes", async (req, res) => {
     const query = `
       SELECT
         d.id,
+        d.category_id,
         d.name,
         d.description,
         d.price,
@@ -303,6 +304,35 @@ function slugifyDishName(name) {
   );
 }
 
+async function saveUploadedDishImage(imageData, dishName) {
+  const match = imageData.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) {
+    const err = new Error("Nieprawidłowy format przesłanego pliku graficznego.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const mimeType = match[1].toLowerCase();
+  const ext = IMAGE_MIME_TO_EXT[mimeType];
+  if (!ext) {
+    const err = new Error("Dozwolone formaty zdjęć to: JPG, PNG, WEBP oraz AVIF.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const buffer = Buffer.from(match[2], "base64");
+  if (buffer.length === 0 || buffer.length > 6 * 1024 * 1024) {
+    const err = new Error("Rozmiar zdjęcia nie może przekraczać 6 MB.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  await fs.mkdir(DISHES_UPLOAD_DIR, { recursive: true });
+  const fileName = `${slugifyDishName(dishName)}-${Date.now()}${ext}`;
+  await fs.writeFile(path.join(DISHES_UPLOAD_DIR, fileName), buffer);
+  return `/res/dishes/${fileName}`;
+}
+
 // Dodawanie nowego posiłku do bazy danych wraz z zapisem zdjęcia w public/res/dishes (tylko admin@admin.com)
 app.post("/api/dishes", requireAuth, requireAdmin, async (req, res) => {
   const { category_id, name, description, price, tag, image_data } = req.body;
@@ -345,8 +375,6 @@ app.post("/api/dishes", requireAuth, requireAdmin, async (req, res) => {
       .json({ error: "Wybierz zdjęcie posiłku z komputera." });
   }
 
-  let savedImagePath = "";
-
   try {
     const catCheck = await pool.query(
       "SELECT id, name, display_order FROM categories WHERE id = $1",
@@ -356,34 +384,7 @@ app.post("/api/dishes", requireAuth, requireAdmin, async (req, res) => {
       return res.status(404).json({ error: "Wybrana kategoria nie istnieje." });
     }
 
-    if (image_data && typeof image_data === "string") {
-      const match = image_data.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
-      if (!match) {
-        return res.status(400).json({
-          error: "Nieprawidłowy format przesłanego pliku graficznego.",
-        });
-      }
-
-      const mimeType = match[1].toLowerCase();
-      const ext = IMAGE_MIME_TO_EXT[mimeType];
-      if (!ext) {
-        return res.status(400).json({
-          error: "Dozwolone formaty zdjęć to: JPG, PNG, WEBP oraz AVIF.",
-        });
-      }
-
-      const buffer = Buffer.from(match[2], "base64");
-      if (buffer.length === 0 || buffer.length > 6 * 1024 * 1024) {
-        return res.status(400).json({
-          error: "Rozmiar zdjęcia nie może przekraczać 6 MB.",
-        });
-      }
-
-      await fs.mkdir(DISHES_UPLOAD_DIR, { recursive: true });
-      const fileName = `${slugifyDishName(trimmedName)}-${Date.now()}${ext}`;
-      await fs.writeFile(path.join(DISHES_UPLOAD_DIR, fileName), buffer);
-      savedImagePath = `/res/dishes/${fileName}`;
-    }
+    const savedImagePath = await saveUploadedDishImage(image_data, trimmedName);
 
     const insertRes = await pool.query(
       `INSERT INTO dishes (category_id, name, description, price, tag, is_available, image_url)
@@ -411,45 +412,141 @@ app.post("/api/dishes", requireAuth, requireAdmin, async (req, res) => {
       dish: createdDish,
     });
   } catch (err) {
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({ error: err.message });
+    }
     console.error("Błąd dodawania posiłku:", err.message);
     res.status(500).json({ error: "Błąd serwera podczas dodawania posiłku." });
   }
 });
 
-// Zmiana ceny posiłku w bazie danych (tylko admin@admin.com)
+// Pełna edycja posiłku w bazie danych (nazwa, kategoria, cena, opis, tag, zdjęcie — tylko admin@admin.com)
 app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
   const dishId = Number(req.params.id);
-  const parsedPrice = Number(String(req.body.price ?? "").replace(",", "."));
-
   if (!Number.isInteger(dishId) || dishId <= 0) {
     return res.status(400).json({ error: "Nieprawidłowe ID posiłku." });
   }
 
-  if (!Number.isFinite(parsedPrice) || parsedPrice <= 0 || parsedPrice > 999999.99) {
-    return res.status(400).json({ error: "Podaj poprawną cenę większą od 0." });
-  }
-
   try {
-    const updateRes = await pool.query(
-      `UPDATE dishes
-       SET price = $1
-       WHERE id = $2
-       RETURNING id, category_id, name, description, price, tag, is_available, image_url;`,
-      [parsedPrice.toFixed(2), dishId],
+    const existingRes = await pool.query(
+      "SELECT id, category_id, name, description, price, tag, is_available, image_url FROM dishes WHERE id = $1",
+      [dishId],
     );
-
-    if (updateRes.rows.length === 0) {
+    if (existingRes.rows.length === 0) {
       return res.status(404).json({ error: "Nie znaleziono takiego posiłku." });
     }
+    const existing = existingRes.rows[0];
+
+    const { category_id, name, description, price, tag, image_data } = req.body;
+
+    const trimmedName =
+      name !== undefined ? String(name || "").trim() : String(existing.name || "").trim();
+    if (!trimmedName || trimmedName.length > 100) {
+      return res.status(400).json({
+        error: "Podaj nazwę posiłku (maksymalnie 100 znaków).",
+      });
+    }
+
+    const categoryIdNum =
+      category_id !== undefined ? Number(category_id) : Number(existing.category_id);
+    if (!Number.isInteger(categoryIdNum) || categoryIdNum <= 0) {
+      return res.status(400).json({ error: "Wybierz poprawną kategorię dania." });
+    }
+
+    const rawPriceStr =
+      price !== undefined
+        ? String(price ?? "").trim()
+        : Number(existing.price).toFixed(2);
+    if (!/^\d+[.,]\d{2}$/.test(rawPriceStr)) {
+      return res.status(400).json({
+        error: "Cena musi mieć dokładnie 2 cyfry po przecinku (np. 39,00).",
+      });
+    }
+
+    const parsedPrice = Number(rawPriceStr.replace(",", "."));
+    if (!Number.isFinite(parsedPrice) || parsedPrice <= 0 || parsedPrice > 999999.99) {
+      return res.status(400).json({ error: "Podaj poprawną cenę większą od 0." });
+    }
+
+    const cleanDesc =
+      description !== undefined
+        ? String(description || "").trim()
+        : String(existing.description || "").trim();
+    if (!cleanDesc) {
+      return res.status(400).json({ error: "Podaj opis posiłku." });
+    }
+
+    const cleanTag =
+      tag !== undefined
+        ? String(tag || "").trim().slice(0, 30) || null
+        : existing.tag;
+
+    const catCheck = await pool.query(
+      "SELECT id, name, display_order FROM categories WHERE id = $1",
+      [categoryIdNum],
+    );
+    if (catCheck.rows.length === 0) {
+      return res.status(404).json({ error: "Wybrana kategoria nie istnieje." });
+    }
+
+    let nextImageUrl = existing.image_url;
+    if (image_data && typeof image_data === "string") {
+      nextImageUrl = await saveUploadedDishImage(image_data, trimmedName);
+    }
+
+    if (!nextImageUrl) {
+      return res.status(400).json({ error: "Wybierz zdjęcie posiłku z komputera." });
+    }
+
+    const updateRes = await pool.query(
+      `UPDATE dishes
+       SET category_id = $1,
+           name = $2,
+           description = $3,
+           price = $4,
+           tag = $5,
+           image_url = $6
+       WHERE id = $7
+       RETURNING id, category_id, name, description, price, tag, is_available, image_url;`,
+      [
+        categoryIdNum,
+        trimmedName,
+        cleanDesc,
+        parsedPrice.toFixed(2),
+        cleanTag,
+        nextImageUrl,
+        dishId,
+      ],
+    );
+
+    if (trimmedName !== existing.name) {
+      try {
+        await pool.query(
+          "UPDATE dish_reviews SET dish_name = $1 WHERE dish_id = $2",
+          [trimmedName, dishId],
+        );
+      } catch {
+        // Ignorujemy jeśli tabela opinii nie wymaga aktualizacji
+      }
+    }
+
+    const updatedDish = {
+      ...updateRes.rows[0],
+      category_name: catCheck.rows[0].name,
+      display_order: catCheck.rows[0].display_order,
+    };
 
     res.json({
       success: true,
-      message: `Zaktualizowano cenę dla „${updateRes.rows[0].name}”.`,
-      dish: updateRes.rows[0],
+      message: `Zaktualizowano posiłek „${updatedDish.name}”.`,
+      dish: updatedDish,
     });
   } catch (err) {
-    console.error("Błąd aktualizacji ceny posiłku:", err.message);
-    res.status(500).json({ error: "Błąd serwera podczas zmiany ceny." });
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({ error: err.message });
+    }
+    console.error("Błąd aktualizacji posiłku:", err.message);
+    res.status(500).json({ error: "Błąd serwera podczas zapisywania zmian posiłku." });
   }
 });
 
