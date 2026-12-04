@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { getOpeningHoursForDate } from "./openingHoursUtils";
+import PhonePrefixSelect from "./PhonePrefixSelect";
 
 function getTodayDateString() {
   const now = new Date();
@@ -11,7 +12,9 @@ function getTodayDateString() {
 
 function isDateTimeInPast(dateStr, timeStr) {
   const [year, month, day] = String(dateStr).split("-").map(Number);
-  const [hours, minutes] = String(timeStr || "00:00").split(":").map(Number);
+  const [hours, minutes] = String(timeStr || "00:00")
+    .split(":")
+    .map(Number);
   const target = new Date(year, month - 1, day, hours || 0, minutes || 0, 0);
   return target < new Date();
 }
@@ -53,7 +56,8 @@ export default function Reservation() {
 
     fetchHours();
     window.addEventListener("opening-hours-updated", fetchHours);
-    return () => window.removeEventListener("opening-hours-updated", fetchHours);
+    return () =>
+      window.removeEventListener("opening-hours-updated", fetchHours);
   }, []);
 
   const todayStr = getTodayDateString();
@@ -182,9 +186,7 @@ export default function Reservation() {
       }
 
       setAssignedTable(data.reservation?.table_number ?? null);
-      setConfirmedEmail(
-        data.reservation?.email || String(payload.email || ""),
-      );
+      setConfirmedEmail(data.reservation?.email || String(payload.email || ""));
       setIsSubmitted(true);
       form.reset();
       setSelectedDate("");
@@ -204,10 +206,9 @@ export default function Reservation() {
         <div className="container reservation__grid">
           <div className="reservation__intro">
             <p className="eyebrow">Twój stolik czeka</p>
-            <h2>Dołącz do nas.</h2>
+            <h2>Zarezerwuj stolik</h2>
             <p>
-              Rezerwacji można dokonać do 30 dni z wyprzedzeniem. Kilka miejsc
-              przy barze zawsze zostawiamy dla gości bez rezerwacji.
+              Kilka miejsc przy barze jest dostępne dla gości bez rezerwacji.
             </p>
             <p className="questions">
               Pytania? <a href="tel:+15035550182">(503) 555-0182</a>
@@ -251,25 +252,14 @@ export default function Reservation() {
                   alignItems: "end",
                 }}
               >
-                <select
+                <PhonePrefixSelect
                   id="phone-prefix"
                   name="phone_prefix"
                   value={phonePrefix}
-                  onChange={(e) => setPhonePrefix(e.target.value)}
-                  aria-label="Kierunkowy kraju"
-                >
-                  <option value="+48">🇵🇱 +48 (PL)</option>
-                  <option value="+49">🇩🇪 +49 (DE)</option>
-                  <option value="+44">🇬🇧 +44 (UK)</option>
-                  <option value="+39">🇮🇹 +39 (IT)</option>
-                  <option value="+380">🇺🇦 +380 (UA)</option>
-                  <option value="+420">🇨🇿 +420 (CZ)</option>
-                  <option value="+421">🇸🇰 +421 (SK)</option>
-                  <option value="+33">🇫🇷 +33 (FR)</option>
-                  <option value="+34">🇪🇸 +34 (ES)</option>
-                  <option value="+1">🇺🇸 +1 (US)</option>
-                  <option value="other">Inny</option>
-                </select>
+                  onChange={setPhonePrefix}
+                  variant="underline"
+                  showCountryCode
+                />
                 {phonePrefix === "other" && (
                   <input
                     type="text"

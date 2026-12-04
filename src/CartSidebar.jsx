@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useCart } from './CartContext';
 import { useEffect } from 'react';
 import { useAuth } from './AuthContext';
+import PhonePrefixSelect from './PhonePrefixSelect';
 
 export default function CartSidebar() {
     const { cartItems, cartTotal, isCartOpen, setIsCartOpen, removeFromCart, updateQuantity, clearCart } = useCart();
@@ -327,24 +328,12 @@ export default function CartSidebar() {
                                             gap: '0.5rem',
                                         }}
                                     >
-                                        <select
+                                        <PhonePrefixSelect
                                             id="cart-phone-prefix"
                                             value={phonePrefix}
-                                            onChange={(e) => setPhonePrefix(e.target.value)}
-                                            aria-label="Kierunkowy kraju"
-                                        >
-                                            <option value="+48">🇵🇱 +48</option>
-                                            <option value="+49">🇩🇪 +49</option>
-                                            <option value="+44">🇬🇧 +44</option>
-                                            <option value="+39">🇮🇹 +39</option>
-                                            <option value="+380">🇺🇦 +380</option>
-                                            <option value="+420">🇨🇿 +420</option>
-                                            <option value="+421">🇸🇰 +421</option>
-                                            <option value="+33">🇫🇷 +33</option>
-                                            <option value="+34">🇪🇸 +34</option>
-                                            <option value="+1">🇺🇸 +1</option>
-                                            <option value="other">Inny</option>
-                                        </select>
+                                            onChange={setPhonePrefix}
+                                            variant="boxed"
+                                        />
                                         {phonePrefix === 'other' && (
                                             <input
                                                 type="text"

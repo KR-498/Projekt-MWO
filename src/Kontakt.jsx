@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect } from "react";
 
 export default function Kontakt() {
   const [openingHours, setOpeningHours] = useState([]);
@@ -6,7 +6,7 @@ export default function Kontakt() {
 
   useEffect(() => {
     const fetchHours = () => {
-      fetch('http://localhost:4000/api/opening-hours')
+      fetch("http://localhost:4000/api/opening-hours")
         .then((res) => (res.ok ? res.json() : []))
         .then((data) => {
           if (Array.isArray(data)) {
@@ -14,7 +14,7 @@ export default function Kontakt() {
           }
         })
         .catch((err) => {
-          console.error('Błąd pobierania godzin otwarcia:', err);
+          console.error("Błąd pobierania godzin otwarcia:", err);
         })
         .finally(() => {
           setHoursLoaded(true);
@@ -22,8 +22,9 @@ export default function Kontakt() {
     };
 
     fetchHours();
-    window.addEventListener('opening-hours-updated', fetchHours);
-    return () => window.removeEventListener('opening-hours-updated', fetchHours);
+    window.addEventListener("opening-hours-updated", fetchHours);
+    return () =>
+      window.removeEventListener("opening-hours-updated", fetchHours);
   }, []);
 
   return (
@@ -31,15 +32,16 @@ export default function Kontakt() {
       {/* BANER HERO DLA PODSTRONY KONTAKTU */}
       <section className="hero-section">
         <div className="hero-content">
-          <p className="subtitle-tag">Get in touch</p>
           <h1 className="page-title">Skontaktuj się z nami</h1>
-          <p className="hero-description">Zapraszamy do kontaktu w sprawie rezerwacji stolików oraz organizacji wydarzeń.</p>
+          <p className="hero-description">
+            Zapraszamy do kontaktu w sprawie rezerwacji stolików oraz
+            organizacji wydarzeń.
+          </p>
         </div>
       </section>
 
       {/* GŁÓWNA TREŚĆ KONTAKTU */}
       <div className="contact-grid">
-        
         {/* Szczegóły kontaktowe */}
         <div className="contact-details">
           <div className="detail-block">
@@ -47,7 +49,7 @@ export default function Kontakt() {
             <p>ul. Smakowita 12</p>
             <p>31-001 Kraków, Polska</p>
           </div>
-          
+
           <div className="detail-block">
             <h2>Godziny otwarcia</h2>
             {!hoursLoaded ? (
@@ -55,21 +57,28 @@ export default function Kontakt() {
             ) : openingHours.length > 0 ? (
               openingHours.map((row) => (
                 <p key={row.id}>
-                  {row.days_label}:{' '}
+                  {row.days_label}:{" "}
                   {row.open_time && row.close_time
                     ? `${String(row.open_time).slice(0, 5)} — ${String(row.close_time).slice(0, 5)}`
-                    : 'Zamknięte'}
+                    : "Zamknięte"}
                 </p>
               ))
             ) : (
               <p>Brak danych o godzinach otwarcia.</p>
             )}
           </div>
-          
+
           <div className="detail-block">
             <h2>Bezpośredni kontakt</h2>
-            <p>Telefon: <a href="tel:+48123456789">+48 123 456 789</a></p>
-            <p>E-mail: <a href="mailto:kontakt@osteriadelsole.pl">kontakt@osteriadelsole.pl</a></p>
+            <p>
+              Telefon: <a href="tel:+48123456789">+48 123 456 789</a>
+            </p>
+            <p>
+              E-mail:{" "}
+              <a href="mailto:kontakt@osteriadelsole.pl">
+                kontakt@osteriadelsole.pl
+              </a>
+            </p>
           </div>
         </div>
 
@@ -87,7 +96,7 @@ export default function Kontakt() {
                 <input type="email" required />
               </div>
             </div>
-            
+
             <div className="form-row">
               <div className="form-group">
                 <label>Numer telefonu</label>
@@ -96,7 +105,9 @@ export default function Kontakt() {
               <div className="form-group">
                 <label>Temat wiadomości *</label>
                 <select required defaultValue="">
-                  <option value="" disabled>Wybierz temat...</option>
+                  <option value="" disabled>
+                    Wybierz temat...
+                  </option>
                   <option value="rezerwacja">Rezerwacja stolika</option>
                   <option value="wydarzenie">Prywatne wydarzenie</option>
                   <option value="opinia">Opinie, sugestie lub skargi</option>
@@ -104,16 +115,17 @@ export default function Kontakt() {
                 </select>
               </div>
             </div>
-            
+
             <div className="form-group">
               <label>Treść wiadomości *</label>
               <textarea rows={5} required />
             </div>
-            
-            <button type="submit" className="submit-button">Wyślij wiadomość</button>
+
+            <button type="submit" className="submit-button">
+              Wyślij wiadomość
+            </button>
           </form>
         </div>
-
       </div>
     </main>
   );

@@ -42,7 +42,6 @@ export default function Navbar() {
                     <div className="nav-user">
                         <span className="nav-user__greeting">
                             Cześć, <strong className="notranslate" translate="no">{user.name.split(' ').at(0)}</strong>
-                            {isAdmin && <span className="nav-user__badge notranslate" translate="no">Admin</span>}
                         </span>
                         {isAdmin && (
                             <button
