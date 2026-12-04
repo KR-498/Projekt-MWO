@@ -76,6 +76,9 @@ export default function Menu() {
     };
 
     loadMenuAndReviews();
+    window.addEventListener("dishes-updated", loadMenuAndReviews);
+    return () =>
+      window.removeEventListener("dishes-updated", loadMenuAndReviews);
   }, []);
 
   // Wyliczanie średniej oceny i liczby opinii dla każdego dania

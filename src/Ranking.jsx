@@ -31,6 +31,8 @@ export default function Ranking() {
     };
 
     fetchRanking();
+    window.addEventListener("dishes-updated", fetchRanking);
+    return () => window.removeEventListener("dishes-updated", fetchRanking);
   }, []);
 
   const categories = useMemo(
