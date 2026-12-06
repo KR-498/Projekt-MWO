@@ -333,6 +333,48 @@ async function saveUploadedDishImage(imageData, dishName) {
   return `/res/dishes/${fileName}`;
 }
 
+async function deleteDishImageFileIfUnused(imageUrl, dbQueryable = pool) {
+  if (!imageUrl || typeof imageUrl !== "string") return;
+
+  const cleanRel = imageUrl
+    .trim()
+    .split(/[?#]/)[0]
+    .replace(/\\/g, "/")
+    .replace(/^\/+/, "");
+
+  const match = cleanRel.match(/^res\/dishes\/([^/]+)$/);
+  if (!match) return;
+
+  const fileName = match[1];
+  if (!fileName || fileName === "." || fileName === "..") return;
+
+  const uploadsRoot = path.resolve(DISHES_UPLOAD_DIR);
+  const targetPath = path.resolve(uploadsRoot, fileName);
+  if (path.dirname(targetPath) !== uploadsRoot) return;
+
+  try {
+    const usageRes = await dbQueryable.query(
+      `SELECT COUNT(*)::int AS cnt
+       FROM dishes
+       WHERE is_available = TRUE
+         AND (image_url = $1 OR image_url = $2)`,
+      [`/res/dishes/${fileName}`, `res/dishes/${fileName}`],
+    );
+    if ((usageRes.rows[0]?.cnt ?? 0) > 0) {
+      return;
+    }
+
+    await fs.unlink(targetPath);
+  } catch (err) {
+    if (err.code !== "ENOENT") {
+      console.error(
+        `Nie udało się usunąć pliku zdjęcia (${fileName}):`,
+        err.message,
+      );
+    }
+  }
+}
+
 // Dodawanie nowego posiłku do bazy danych wraz z zapisem zdjęcia w public/res/dishes (tylko admin@admin.com)
 app.post("/api/dishes", requireAuth, requireAdmin, async (req, res) => {
   const { category_id, name, description, price, tag, image_data } = req.body;
@@ -530,6 +572,10 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
       }
     }
 
+    if (nextImageUrl !== existing.image_url) {
+      await deleteDishImageFileIfUnused(existing.image_url, pool);
+    }
+
     const updatedDish = {
       ...updateRes.rows[0],
       category_name: catCheck.rows[0].name,
@@ -550,7 +596,7 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
-// Usuwanie posiłku z bazy danych (tylko admin@admin.com)
+// Usuwanie posiłku z bazy danych wraz z plikiem zdjęcia w public/res/dishes (tylko admin@admin.com)
 app.delete("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
   const dishId = Number(req.params.id);
   if (!Number.isInteger(dishId) || dishId <= 0) {
@@ -572,7 +618,7 @@ app.delete("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
     await client.query("SAVEPOINT sp_delete_dish");
     try {
       const delRes = await client.query(
-        "DELETE FROM dishes WHERE id = $1 RETURNING id, name",
+        "DELETE FROM dishes WHERE id = $1 RETURNING id, name, image_url",
         [dishId],
       );
       deletedRow = delRes.rows[0] || null;
@@ -580,7 +626,7 @@ app.delete("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
       await client.query("ROLLBACK TO SAVEPOINT sp_delete_dish");
       if (delErr.code === "23503") {
         const hideRes = await client.query(
-          "UPDATE dishes SET is_available = FALSE WHERE id = $1 RETURNING id, name",
+          "UPDATE dishes SET is_available = FALSE WHERE id = $1 RETURNING id, name, image_url",
           [dishId],
         );
         deletedRow = hideRes.rows[0] || null;
@@ -595,6 +641,8 @@ app.delete("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
     }
 
     await client.query("COMMIT");
+    await deleteDishImageFileIfUnused(deletedRow.image_url, client);
+
     res.json({
       success: true,
       message: `Usunięto posiłek „${deletedRow.name}”.`,
