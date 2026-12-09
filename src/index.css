@@ -2854,3 +2854,41 @@ body.subpage .lang-switch .lang-switch__option.is-active {
   border-color: #b3261e;
   color: #b3261e;
 }
+/* Przycisk "Moje zamówienia" w nawigacji (burgundowy, jak aktywna zakładka) */
+/* Strona główna (ciemne tło): półprzezroczysty styl jak przycisk "Zaloguj" */
+.nav-orders-btn {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  padding: 0.35rem 0.8rem;
+  border-radius: 4px;
+  cursor: pointer;
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  transition: all 0.2s ease;
+}
+
+.nav-orders-btn:hover {
+  background: #ffffff;
+  color: var(--ink);
+  border-color: #ffffff;
+}
+
+/* Podstrony (jasne tło): wyraźny burgundowy kolor */
+body.subpage .nav-orders-btn {
+  background: var(--burgundy);
+  color: #ffffff;
+  border: 1px solid var(--burgundy);
+}
+
+body.subpage .nav-orders-btn:hover {
+  background: #561621;
+  border-color: #561621;
+  color: #ffffff;
+}
+
+.nav-orders-btn:active {
+  transform: scale(0.97);
+}

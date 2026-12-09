@@ -1252,6 +1252,175 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
   }
 });
 
+// Pobieranie zamówień zalogowanego użytkownika (trwających i historycznych)
+app.get("/api/orders/my", requireAuth, async (req, res) => {
+  try {
+    const ordersRes = await pool.query(
+      `SELECT
+         id,
+         total_price,
+         delivery_fee,
+         delivery_type,
+         delivery_street,
+         delivery_city,
+         delivery_notes,
+         TO_CHAR(scheduled_date, 'YYYY-MM-DD') AS scheduled_date,
+         TO_CHAR(scheduled_time, 'HH24:MI') AS scheduled_time,
+         status,
+         is_catering,
+         company_nip,
+         created_at
+       FROM orders
+       WHERE user_id = $1
+       ORDER BY scheduled_date DESC, scheduled_time DESC, id DESC;`,
+      [req.user.id]
+    );
+
+    const orders = ordersRes.rows;
+    if (orders.length === 0) {
+      return res.json([]);
+    }
+
+    const orderIds = orders.map((o) => o.id);
+    const itemsRes = await pool.query(
+      `SELECT id, order_id, dish_id, dish_name, quantity, price, special_notes
+       FROM order_items
+       WHERE order_id = ANY($1::int[])
+       ORDER BY id ASC;`,
+      [orderIds]
+    );
+
+    const itemsByOrder = new Map();
+    for (const item of itemsRes.rows) {
+      if (!itemsByOrder.has(item.order_id)) {
+        itemsByOrder.set(item.order_id, []);
+      }
+      itemsByOrder.get(item.order_id).push(item);
+    }
+
+    const enrichedOrders = orders.map((order) => {
+      const orderItems = itemsByOrder.get(order.id) || [];
+      const totalPortions = orderItems.reduce(
+        (sum, it) => sum + (Number(it.quantity) || 1),
+        0
+      );
+      const requiredCancelMinutes = getRequiredPrepMinutes(totalPortions);
+
+      const [year, month, day] = String(order.scheduled_date).split("-").map(Number);
+      const [hours, minutes] = String(order.scheduled_time).split(":").map(Number);
+      const targetDateTime = new Date(year, month - 1, day, hours, minutes, 0);
+      const cancelDeadline = new Date(
+        targetDateTime.getTime() - requiredCancelMinutes * 60 * 1000
+      );
+
+      const isActiveStatus = ["pending", "confirmed"].includes(
+        String(order.status || "pending").toLowerCase()
+      );
+      const canCancel = isActiveStatus && new Date() <= cancelDeadline;
+
+      return {
+        ...order,
+        items: orderItems,
+        totalPortions,
+        requiredCancelMinutes,
+        requiredCancelLabel: formatPrepTimeLabel(requiredCancelMinutes),
+        canCancel,
+      };
+    });
+
+    res.json(enrichedOrders);
+  } catch (err) {
+    console.error("Błąd podczas pobierania zamówień użytkownika:", err.message);
+    res
+      .status(500)
+      .json({ error: "Błąd serwera podczas pobierania Twoich zamówień." });
+  }
+});
+
+// Odwołanie zamówienia przez zalogowanego klienta
+app.patch("/api/orders/:id/cancel", requireAuth, async (req, res) => {
+  const orderId = Number(req.params.id);
+  if (!Number.isInteger(orderId) || orderId <= 0) {
+    return res.status(400).json({ error: "Nieprawidłowy numer zamówienia." });
+  }
+
+  try {
+    const orderRes = await pool.query(
+      `SELECT
+         id,
+         user_id,
+         status,
+         TO_CHAR(scheduled_date, 'YYYY-MM-DD') AS scheduled_date,
+         TO_CHAR(scheduled_time, 'HH24:MI') AS scheduled_time
+       FROM orders
+       WHERE id = $1;`,
+      [orderId]
+    );
+
+    const order = orderRes.rows.at(0);
+    if (!order) {
+      return res.status(404).json({ error: "Nie znaleziono takiego zamówienia." });
+    }
+
+    if (Number(order.user_id) !== Number(req.user.id)) {
+      return res
+        .status(403)
+        .json({ error: "Nie masz uprawnień do anulowania tego zamówienia." });
+    }
+
+    const currentStatus = String(order.status || "pending").toLowerCase();
+    if (currentStatus === "cancelled") {
+      return res
+        .status(400)
+        .json({ error: "To zamówienie zostało już wcześniej anulowane." });
+    }
+    if (!["pending", "confirmed"].includes(currentStatus)) {
+      return res.status(400).json({
+        error: "Nie można anulować zamówienia, które jest już w trakcie wydawania lub zakończone.",
+      });
+    }
+
+    const itemsRes = await pool.query(
+      "SELECT quantity FROM order_items WHERE order_id = $1;",
+      [orderId]
+    );
+    const totalPortions = itemsRes.rows.reduce(
+      (sum, it) => sum + (Number(it.quantity) || 1),
+      0
+    );
+    const requiredCancelMinutes = getRequiredPrepMinutes(totalPortions);
+
+    const [year, month, day] = String(order.scheduled_date).split("-").map(Number);
+    const [hours, minutes] = String(order.scheduled_time).split(":").map(Number);
+    const targetDateTime = new Date(year, month - 1, day, hours, minutes, 0);
+    const cancelDeadline = new Date(
+      targetDateTime.getTime() - requiredCancelMinutes * 60 * 1000
+    );
+
+    if (new Date() > cancelDeadline) {
+      return res.status(400).json({
+        error: `Minął czas na bezpłatne odwołanie (wymagane min. ${formatPrepTimeLabel(
+          requiredCancelMinutes
+        )} przed godziną realizacji). Skontaktuj się telefonicznie z restauracją.`,
+      });
+    }
+
+    await pool.query("UPDATE orders SET status = 'cancelled' WHERE id = $1;", [
+      orderId,
+    ]);
+
+    res.json({
+      success: true,
+      message: `Zamówienie nr #${orderId} zostało pomyślnie odwołane.`,
+    });
+  } catch (err) {
+    console.error("Błąd podczas odwoływania zamówienia:", err.message);
+    res
+      .status(500)
+      .json({ error: "Błąd serwera podczas anulowania zamówienia." });
+  }
+});
+
 
 function timeToMinutes(timeStr) {
   const [hours, minutes] = String(timeStr).split(":").map(Number);

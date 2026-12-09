@@ -1,0 +1,321 @@
+import { useState, useEffect, useCallback } from 'react';
+import { useAuth } from './AuthContext';
+
+export default function MyOrdersModal({ isOpen, onClose }) {
+    const { token } = useAuth();
+    const [orders, setOrders] = useState([]);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState(null);
+    const [actionMsg, setActionMsg] = useState(null);
+    const [cancellingId, setCancellingId] = useState(null);
+    const [activeTab, setActiveTab] = useState('upcoming'); // 'upcoming' | 'past'
+
+    const fetchMyOrders = useCallback(async () => {
+        if (!token) return;
+        setLoading(true);
+        setError(null);
+        try {
+            const res = await fetch('http://localhost:4000/api/orders/my', {
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                },
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                throw new Error(data.error || 'Nie udało się pobrać zamówień.');
+            }
+            setOrders(Array.isArray(data) ? data : []);
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setLoading(false);
+        }
+    }, [token]);
+
+    useEffect(() => {
+        if (isOpen) {
+            setActionMsg(null);
+            fetchMyOrders();
+        }
+    }, [isOpen, fetchMyOrders]);
+
+    if (!isOpen) return null;
+
+    const handleCancelOrder = async (order) => {
+        const confirmed = window.confirm(
+            `Czy na pewno chcesz odwołać zamówienie nr #${order.id} zaplanowane na ${order.scheduled_date} o godz. ${order.scheduled_time}?`
+        );
+        if (!confirmed) return;
+
+        setCancellingId(order.id);
+        setError(null);
+        setActionMsg(null);
+
+        try {
+            const res = await fetch(`http://localhost:4000/api/orders/${order.id}/cancel`, {
+                method: 'PATCH',
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                },
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                throw new Error(data.error || 'Nie udało się odwołać zamówienia.');
+            }
+            setActionMsg(data.message || `Zamówienie #${order.id} zostało odwołane.`);
+            await fetchMyOrders();
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setCancellingId(null);
+        }
+    };
+    const now = new Date();
+    const isOrderUpcoming = (order) => {
+        const status = String(order.status || 'pending').toLowerCase();
+        if (status === 'cancelled' || status === 'completed') return false;
+        const [y, m, d] = String(order.scheduled_date).split('-').map(Number);
+        const [hh, mm] = String(order.scheduled_time).split(':').map(Number);
+        const target = new Date(y, m - 1, d, hh, mm, 0);
+        return target >= now;
+    };
+
+    const upcomingOrders = orders.filter(isOrderUpcoming);
+    const pastOrders = orders.filter((o) => !isOrderUpcoming(o));
+    const displayedOrders = activeTab === 'upcoming' ? upcomingOrders : pastOrders;
+
+    const getStatusLabel = (status) => {
+        switch (String(status || 'pending').toLowerCase()) {
+            case 'cancelled':
+                return { text: 'Odwołane', color: '#b3261e', bg: '#fdecea' };
+            case 'completed':
+                return { text: 'Zrealizowane', color: '#2e7d32', bg: '#edf7ed' };
+            case 'confirmed':
+                return { text: 'Potwierdzone', color: '#2e7d32', bg: '#edf7ed' };
+            default:
+                return { text: 'Przyjęte do realizacji', color: 'var(--burgundy)', bg: '#f7eff0' };
+        }
+    };
+
+    return (
+        <div className="cart-overlay" onClick={onClose}>
+            <div
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                    background: 'var(--cream)',
+                    width: '100%',
+                    maxWidth: '620px',
+                    maxHeight: '88vh',
+                    overflowY: 'auto',
+                    margin: 'auto',
+                    padding: '2rem',
+                    borderRadius: '8px',
+                    boxShadow: '0 20px 50px rgba(0,0,0,0.22)',
+                    position: 'relative',
+                }}
+            >
+                <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Zamknij"
+                    style={{
+                        position: 'absolute',
+                        top: '1rem',
+                        right: '1.2rem',
+                        background: 'none',
+                        border: 'none',
+                        fontSize: '1.6rem',
+                        cursor: 'pointer',
+                        color: 'var(--muted)',
+                    }}
+                >
+                    ×
+                </button>
+
+                <h2 style={{ fontFamily: 'var(--serif)', marginBottom: '1.2rem', textAlign: 'center' }}>
+                    Moje zamówienia
+                </h2>
+
+                <div className="cart-planning__toggle" style={{ marginBottom: '1.25rem' }}>
+                    <button
+                        type="button"
+                        className={`toggle-btn ${activeTab === 'upcoming' ? 'active' : ''}`}
+                        onClick={() => setActiveTab('upcoming')}
+                    >
+                        Trwające ({upcomingOrders.length})
+                    </button>
+                    <button
+                        type="button"
+                        className={`toggle-btn ${activeTab === 'past' ? 'active' : ''}`}
+                        onClick={() => setActiveTab('past')}
+                    >
+                        Historia / Odwołane ({pastOrders.length})
+                    </button>
+                </div>
+
+                {error && <p className="cart-planning__error" style={{ marginBottom: '1rem' }}>{error}</p>}
+                {actionMsg && (
+                    <div
+                        className="delivery-info-banner"
+                        style={{ borderLeftColor: '#2e7d32', background: '#edf7ed', color: '#1e4620' }}
+                    >
+                        {actionMsg}
+                    </div>
+                )}
+                {loading ? (
+                    <p style={{ textAlign: 'center', color: 'var(--muted)', padding: '2rem 0' }}>
+                        Wczytywanie Twoich zamówień...
+                    </p>
+                ) : displayedOrders.length === 0 ? (
+                    <p style={{ textAlign: 'center', color: 'var(--muted)', padding: '2rem 0' }}>
+                        {activeTab === 'upcoming'
+                            ? 'Nie masz obecnie żadnych nadchodzących zamówień.'
+                            : 'Brak wcześniejszych lub odwołanych zamówień.'}
+                    </p>
+                ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                        {displayedOrders.map((order) => {
+                            const statusBadge = getStatusLabel(order.status);
+                            return (
+                                <div
+                                    key={order.id}
+                                    style={{
+                                        background: '#ffffff',
+                                        border: '1px solid var(--line)',
+                                        borderRadius: '6px',
+                                        padding: '1.1rem 1.25rem',
+                                    }}
+                                >
+                                    <div
+                                        style={{
+                                            display: 'flex',
+                                            justifyContent: 'space-between',
+                                            alignItems: 'center',
+                                            flexWrap: 'wrap',
+                                            gap: '0.5rem',
+                                            paddingBottom: '0.75rem',
+                                            borderBottom: '1px solid var(--line)',
+                                        }}
+                                    >
+                                        <div>
+                                            <strong style={{ fontSize: '1rem', color: 'var(--ink)' }}>
+                                                Zamówienie #{order.id}
+                                            </strong>
+                                            {order.is_catering && (
+                                                <span
+                                                    style={{
+                                                        marginLeft: '0.5rem',
+                                                        background: 'var(--burgundy)',
+                                                        color: '#fff',
+                                                        fontSize: '0.65rem',
+                                                        padding: '2px 7px',
+                                                        borderRadius: '4px',
+                                                        textTransform: 'uppercase',
+                                                        letterSpacing: '0.06em',
+                                                    }}
+                                                >
+                                                    Katering
+                                                </span>
+                                            )}
+                                            <div style={{ fontSize: '0.82rem', color: 'var(--muted)', marginTop: '0.2rem' }}>
+                                                Termin: <strong>{order.scheduled_date}</strong> o godz.{' '}
+                                                <strong>{order.scheduled_time}</strong> •{' '}
+                                                {order.delivery_type === 'delivery'
+                                                    ? `Dostawa (${order.delivery_street}, ${order.delivery_city})`
+                                                    : 'Odbiór osobisty'}
+                                            </div>
+                                        </div>
+
+                                        <span
+                                            style={{
+                                                background: statusBadge.bg,
+                                                color: statusBadge.color,
+                                                fontSize: '0.74rem',
+                                                fontWeight: 600,
+                                                padding: '0.25rem 0.65rem',
+                                                borderRadius: '4px',
+                                            }}
+                                        >
+                                            {statusBadge.text}
+                                        </span>
+                                    </div>
+
+                                    <ul style={{ listStyle: 'none', padding: '0.75rem 0', margin: 0, fontSize: '0.88rem' }}>
+                                        {order.items.map((item) => (
+                                            <li
+                                                key={item.id}
+                                                style={{
+                                                    display: 'flex',
+                                                    justifyContent: 'space-between',
+                                                    padding: '0.2rem 0',
+                                                    color: 'var(--ink)',
+                                                }}
+                                            >
+                                                <span>
+                                                    {item.dish_name} <strong>× {item.quantity}</strong>
+                                                    {item.special_notes && (
+                                                        <em style={{ color: 'var(--muted)', marginLeft: '0.4rem' }}>
+                                                            ({item.special_notes})
+                                                        </em>
+                                                    )}
+                                                </span>
+                                                <span>{(Number(item.price) * Number(item.quantity)).toFixed(2)} zł</span>
+                                            </li>
+                                        ))}
+                                    </ul>
+
+                                    <div
+                                        style={{
+                                            display: 'flex',
+                                            justifyContent: 'space-between',
+                                            alignItems: 'center',
+                                            flexWrap: 'wrap',
+                                            gap: '0.75rem',
+                                            paddingTop: '0.75rem',
+                                            borderTop: '1px solid var(--line)',
+                                        }}
+                                    >
+                                        <div style={{ fontSize: '0.92rem' }}>
+                                            Razem: <strong>{Number(order.total_price).toFixed(2)} zł</strong>
+                                            {Number(order.delivery_fee) > 0 && (
+                                                <small style={{ color: 'var(--muted)', marginLeft: '0.35rem' }}>
+                                                    (w tym dostawa {Number(order.delivery_fee).toFixed(2)} zł)
+                                                </small>
+                                            )}
+                                        </div>
+
+                                        {activeTab === 'upcoming' && String(order.status).toLowerCase() !== 'cancelled' && (
+                                            order.canCancel ? (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleCancelOrder(order)}
+                                                    disabled={cancellingId === order.id}
+                                                    style={{
+                                                        background: '#fdecea',
+                                                        color: '#b3261e',
+                                                        border: '1px solid #f5c2c0',
+                                                        padding: '0.4rem 0.85rem',
+                                                        borderRadius: '4px',
+                                                        fontSize: '0.78rem',
+                                                        fontWeight: 600,
+                                                        cursor: 'pointer',
+                                                    }}
+                                                >
+                                                    {cancellingId === order.id ? 'Odwoływanie...' : 'Odwołaj zamówienie'}
+                                                </button>
+                                            ) : (
+                                                <span style={{ fontSize: '0.74rem', color: 'var(--muted)' }}>
+                                                    Odwołanie możliwe najpóźniej {order.requiredCancelLabel} przed realizacją
+                                                </span>
+                                            )
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
