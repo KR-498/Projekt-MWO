@@ -1,20 +1,52 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useCart } from './CartContext';
-import { useEffect } from 'react';
 import { useAuth } from './AuthContext';
-import PhonePrefixSelect from './PhonePrefixSelect';
+
+function getRequiredPrepMinutes(totalPortions) {
+    if (totalPortions <= 4) return 45;
+    if (totalPortions <= 15) {
+        const extraGroups = Math.ceil((totalPortions - 4) / 3);
+        return 45 + extraGroups * 15;
+    }
+    return 24 * 60; // 24 godziny dla kateringu (16+ porcji)
+}
+
+function formatPrepTimeLabel(minutes) {
+    if (minutes >= 1440) {
+        return `${Math.round(minutes / 60)} godz.`;
+    }
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    if (h === 0) return `${m} min`;
+    return m === 0 ? `${h} godz.` : `${h} godz. ${m} min`;
+}
 
 export default function CartSidebar() {
     const { cartItems, cartTotal, isCartOpen, setIsCartOpen, removeFromCart, updateQuantity, clearCart } = useCart();
-    const { user, token } = useAuth();
+    const { user, token, isAuthenticated, setIsAuthModalOpen } = useAuth();
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [errorMsg, setErrorMsg] = useState(null);
 
-    // Automatyczne uzupełnianie danych zalogowanego użytkownika przy otwarciu koszyka
+    const today = new Date().toISOString().split('T').at(0);
+    const [deliveryType, setDeliveryType] = useState('pickup');
+    const [customerName, setCustomerName] = useState('');
+    const [customerEmail, setCustomerEmail] = useState('');
+    const [phonePrefix, setPhonePrefix] = useState('+48');
+    const [customPrefix, setCustomPrefix] = useState('+');
+    const [customerPhone, setCustomerPhone] = useState('');
+    const [deliveryStreet, setDeliveryStreet] = useState('');
+    const [deliveryCity, setDeliveryCity] = useState('');
+    const [deliveryNotes, setDeliveryNotes] = useState('');
+    const [companyNip, setCompanyNip] = useState('');
+    const [scheduledDate, setScheduledDate] = useState(today);
+    const [scheduledTime, setScheduledTime] = useState('18:30');
+    const [hoursInfo, setHoursInfo] = useState(null);
+
     useEffect(() => {
         if (user) {
             if (user.name) setCustomerName(user.name);
             if (user.email) setCustomerEmail(user.email);
             if (user.phone) {
-                // Wyciągamy same cyfry bez kierunkowego (+48) i formatujemy po 3 znaki
                 const digitsOnly = user.phone.replace(/^\+\d{1,3}\s*/, '').replace(/\D/g, '').slice(0, 9);
                 const formatted = digitsOnly.match(/.{1,3}/g)?.join(' ') || '';
                 if (formatted) setCustomerPhone(formatted);
@@ -24,16 +56,26 @@ export default function CartSidebar() {
         }
     }, [user, isCartOpen]);
 
-    const [isSubmitting, setIsSubmitting] = useState(false);
-    const [errorMsg, setErrorMsg] = useState(null);
+    useEffect(() => {
+        if (!scheduledDate) return;
 
-    const today = new Date().toISOString().split('T')[0];
-    const [deliveryType, setDeliveryType] = useState('pickup');
-    const [customerName, setCustomerName] = useState('');
-    const [customerEmail, setCustomerEmail] = useState('');
-    const [customerPhone, setCustomerPhone] = useState('');
-        const [phonePrefix, setPhonePrefix] = useState('+48');
-    const [customPrefix, setCustomPrefix] = useState('+');
+        fetch(`http://localhost:4000/api/kitchen-hours?date=${scheduledDate}`)
+            .then((res) => res.json())
+            .then((data) => setHoursInfo(data))
+            .catch(() => setHoursInfo(null));
+    }, [scheduledDate]);
+    if (!isCartOpen) return null;
+
+    const safeCartItems = cartItems || [];
+    const totalPortions = safeCartItems.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0);
+    const isCatering = totalPortions >= 16;
+    const isOverOnlineLimit = totalPortions > 100;
+    const cateringRequiresLogin = isCatering && !isAuthenticated;
+    const requiredPrepMinutes = getRequiredPrepMinutes(totalPortions);
+    const prepTimeLabel = formatPrepTimeLabel(requiredPrepMinutes);
+
+    const deliveryFee = (deliveryType === 'delivery' && !isCatering && cartTotal < 150) ? 15.00 : 0.00;
+    const finalTotal = cartTotal + deliveryFee;
 
     const handleCustomPrefixChange = (e) => {
         const raw = e.target.value;
@@ -53,54 +95,23 @@ export default function CartSidebar() {
         setCustomerPhone(formatted);
     };
 
-    const [deliveryStreet, setDeliveryStreet] = useState('');
-    const [deliveryCity, setDeliveryCity] = useState('');
-    const [deliveryNotes, setDeliveryNotes] = useState('');
-    const [scheduledDate, setScheduledDate] = useState(today);
-    const [scheduledTime, setScheduledTime] = useState('18:30');
-    const [hoursInfo, setHoursInfo] = useState(null);
-
-    useEffect(() => {
-        if (!scheduledDate) return;
-
-        const fetchKitchenHours = () => {
-            fetch(`http://localhost:4000/api/kitchen-hours?date=${scheduledDate}`)
-                .then((res) => res.json())
-                .then((data) => setHoursInfo(data))
-                .catch(() => setHoursInfo(null));
-        };
-
-        fetchKitchenHours();
-        window.addEventListener('opening-hours-updated', fetchKitchenHours);
-        return () => window.removeEventListener('opening-hours-updated', fetchKitchenHours);
-    }, [scheduledDate]);
-
-
-    if (!isCartOpen) return null;
-
-    const safeCartItems = cartItems || [];
-    const deliveryFee = (deliveryType === 'delivery' && cartTotal < 150) ? 15.00 : 0.00;
-    const finalTotal = cartTotal + deliveryFee;
-        // Sprawdzanie na żywo, czy wybrana data i godzina są poprawne
     const getTimeValidationError = () => {
         if (!scheduledDate || !scheduledTime) return 'Wybierz dzień i godzinę realizacji.';
-        if (!hoursInfo) return null; // Czekamy na odpowiedź z serwera
+        if (!hoursInfo) return null;
 
         if (hoursInfo.isClosed) {
             return 'W tym dniu restauracja jest zamknięta.';
         }
 
-        // 1. Sprawdzenie bufora 45 minut od teraz
         const [year, month, day] = scheduledDate.split('-').map(Number);
         const [hours, minutes] = scheduledTime.split(':').map(Number);
         const targetDate = new Date(year, month - 1, day, hours, minutes, 0);
-        const minPrepTime = new Date(Date.now() + 45 * 60 * 1000);
+        const minPrepTime = new Date(Date.now() + requiredPrepMinutes * 60 * 1000);
 
         if (targetDate < minPrepTime) {
-            return 'Wybrany termin minął lub jest za wcześnie (wymagane min. 45 min na przygotowanie).';
+            return `Dla ${totalPortions} porcji wymagane jest min. ${prepTimeLabel} wyprzedzenia.`;
         }
 
-        // 2. Sprawdzenie czy godzina mieści się w godzinach pracy kuchni (open - lastOrder)
         const toMinutes = (timeStr) => {
             const [h, m] = timeStr.split(':').map(Number);
             return h * 60 + m;
@@ -114,18 +125,19 @@ export default function CartSidebar() {
             return `Godzina poza zakresem pracy kuchni (${hoursInfo.open}–${hoursInfo.lastOrder}).`;
         }
 
-        return null; // Wszystko poprawne
+        return null;
     };
 
     const timeValidationError = getTimeValidationError();
-
+    const isOrderBlocked = isSubmitting || isOverOnlineLimit || cateringRequiresLogin || Boolean(timeValidationError);
 
     const handleOrderSubmit = async (e) => {
         e.preventDefault();
         setErrorMsg(null);
-        if (safeCartItems.length === 0) return;
+        if (safeCartItems.length === 0 || isOrderBlocked) return;
 
         setIsSubmitting(true);
+
         const activePrefix =
             phonePrefix === 'other'
                 ? customPrefix.trim().startsWith('+')
@@ -145,7 +157,8 @@ export default function CartSidebar() {
             deliveryCity,
             deliveryNotes,
             scheduledDate,
-            scheduledTime
+            scheduledTime,
+            companyNip: isCatering ? companyNip : null,
         };
 
         try {
@@ -163,8 +176,13 @@ export default function CartSidebar() {
             const data = await response.json();
 
             if (response.ok) {
-                alert(`Dziękujemy, ${customerName}! Zamówienie nr ${data.orderId} zostało przyjęte na ${scheduledDate} o godz. ${scheduledTime}.`);
+                alert(
+                    `Dziękujemy, ${customerName}! ${
+                        data.isCatering ? 'Zamówienie kateringowe' : 'Zamówienie'
+                    } nr ${data.orderId} zostało przyjęte na ${scheduledDate} o godz. ${scheduledTime}.`
+                );
                 clearCart();
+                setCompanyNip('');
                 setIsCartOpen(false);
             } else {
                 setErrorMsg(data.error || 'Nie udało się złożyć zamówienia.');
@@ -180,7 +198,7 @@ export default function CartSidebar() {
         <div className="cart-overlay" onClick={() => setIsCartOpen(false)}>
             <div className="cart-sidebar" onClick={(e) => e.stopPropagation()}>
                 <div className="cart-sidebar__header">
-                    <h2>Twój koszyk</h2>
+                    <h2>Twój koszyk ({totalPortions} szt.)</h2>
                     <button className="cart-sidebar__close" onClick={() => setIsCartOpen(false)}>×</button>
                 </div>
 
@@ -189,6 +207,52 @@ export default function CartSidebar() {
                         <p className="cart-sidebar__empty">Koszyk jest pusty. Dodaj pyszne potrawy z menu!</p>
                     ) : (
                         <>
+                            {isOverOnlineLimit ? (
+                                <div className="cart-planning__hours-hint is-closed" style={{ marginTop: 0 }}>
+                                    <strong>⚠️ Przekroczono limit zamówienia online (powyżej 100 porcji).</strong>
+                                    <p style={{ margin: '0.35rem 0 0' }}>
+                                        W celu organizacji dużego bankietu prosimy o bezpośredni kontakt telefoniczny z restauracją.
+                                    </p>
+                                </div>
+                            ) : isCatering ? (
+                                <div
+                                    className="delivery-info-banner"
+                                    style={{
+                                        borderLeftColor: 'var(--burgundy)',
+                                        background: '#f7eff0',
+                                    }}
+                                >
+                                    <strong>🍽️ Tryb Zamówienia Kateringowego ({totalPortions} porcji)</strong>
+                                    <p style={{ margin: '0.3rem 0 0', fontSize: '0.78rem' }}>
+                                        Darmowa dostawa w cenie. Wymagane minimum 24 godziny wyprzedzenia przed realizacją.
+                                    </p>
+                                    {!isAuthenticated && (
+                                        <div style={{ marginTop: '0.6rem' }}>
+                                            <p style={{ color: '#b3261e', fontWeight: 600, margin: '0 0 0.4rem' }}>
+                                                Zamówienia kateringowe są dostępne wyłącznie dla zalogowanych klientów.
+                                            </p>
+                                            <button
+                                                type="button"
+                                                className="nav-login-btn"
+                                                style={{
+                                                    background: 'var(--burgundy)',
+                                                    color: '#fff',
+                                                    border: 'none',
+                                                    fontSize: '0.72rem',
+                                                    padding: '0.4rem 0.8rem',
+                                                }}
+                                                onClick={() => {
+                                                    setIsCartOpen(false);
+                                                    setIsAuthModalOpen(true);
+                                                }}
+                                            >
+                                                Zaloguj się lub załóż konto
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+                            ) : null}
+
                             <ul className="cart-sidebar__list">
                                 {safeCartItems.map((item, index) => (
                                     <li key={`${item.dish_id}-${index}`} className="cart-sidebar__item">
@@ -232,8 +296,8 @@ export default function CartSidebar() {
                                 {deliveryType === 'delivery' && (
                                     <div className="cart-planning__delivery-box">
                                         <p className="delivery-info-banner">
-                                            {cartTotal >= 150
-                                                ? '🎉 Darmowa dostawa (zamówienie powyżej 150 zł)'
+                                            {isCatering || cartTotal >= 150
+                                                ? '🎉 Darmowa dostawa'
                                                 : `Koszt dostawy: 15.00 zł (brakuje ${(150 - cartTotal).toFixed(2)} zł do darmowej)`}
                                         </p>
 
@@ -296,12 +360,26 @@ export default function CartSidebar() {
                                         />
                                     </div>
                                 </div>
+
                                 {hoursInfo && (
                                     <p className={`cart-planning__hours-hint ${timeValidationError ? 'is-closed' : ''}`}>
                                         {timeValidationError
                                             ? `⚠️ ${timeValidationError}`
-                                            : `🕒 Kuchnia przyjmuje zamówienia w godz. ${hoursInfo.open}–${hoursInfo.lastOrder} (min. 45 min wyprzedzenia).`}
+                                            : `🕒 Kuchnia przyjmuje zamówienia w godz. ${hoursInfo.open}–${hoursInfo.lastOrder} (min. ${prepTimeLabel} wyprzedzenia dla ${totalPortions} szt.).`}
                                     </p>
+                                )}
+
+                                {isCatering && (
+                                    <div className="cart-planning__group">
+                                        <label htmlFor="company-nip">Nazwa firmy / NIP do faktury (opcjonalnie)</label>
+                                        <input
+                                            id="company-nip"
+                                            type="text"
+                                            placeholder="np. Firma Sp. z o.o., NIP: 123-456-78-90"
+                                            value={companyNip}
+                                            onChange={(e) => setCompanyNip(e.target.value)}
+                                        />
+                                    </div>
                                 )}
 
                                 <h3 className="cart-planning__title" style={{ marginTop: '1rem' }}>Dane kontaktowe</h3>
@@ -321,19 +399,30 @@ export default function CartSidebar() {
                                 <div className="cart-planning__group">
                                     <label htmlFor="customer-phone">Telefon *</label>
                                     <div
-                                        className="cart-planning__phone-grid"
                                         style={{
                                             display: 'grid',
                                             gridTemplateColumns: phonePrefix === 'other' ? '115px 75px 1fr' : '115px 1fr',
                                             gap: '0.5rem',
                                         }}
                                     >
-                                        <PhonePrefixSelect
+                                        <select
                                             id="cart-phone-prefix"
                                             value={phonePrefix}
-                                            onChange={setPhonePrefix}
-                                            variant="boxed"
-                                        />
+                                            onChange={(e) => setPhonePrefix(e.target.value)}
+                                            aria-label="Kierunkowy kraju"
+                                        >
+                                            <option value="+48">🇵🇱 +48</option>
+                                            <option value="+49">🇩🇪 +49</option>
+                                            <option value="+44">🇬🇧 +44</option>
+                                            <option value="+39">🇮🇹 +39</option>
+                                            <option value="+380">🇺🇦 +380</option>
+                                            <option value="+420">🇨🇿 +420</option>
+                                            <option value="+421">🇸🇰 +421</option>
+                                            <option value="+33">🇫🇷 +33</option>
+                                            <option value="+34">🇪🇸 +34</option>
+                                            <option value="+1">🇺🇸 +1</option>
+                                            <option value="other">Inny</option>
+                                        </select>
                                         {phonePrefix === 'other' && (
                                             <input
                                                 type="text"
@@ -372,7 +461,6 @@ export default function CartSidebar() {
                                     />
                                 </div>
 
-
                                 {errorMsg && (
                                     <p className="cart-planning__error">{errorMsg}</p>
                                 )}
@@ -397,9 +485,13 @@ export default function CartSidebar() {
                             type="submit"
                             form="order-planning-form"
                             className="cart-sidebar__submit-btn"
-                            disabled={isSubmitting || Boolean(timeValidationError)}
+                            disabled={isOrderBlocked}
                         >
-                            {isSubmitting ? 'Przetwarzanie...' : 'Zamów i zapłać'}
+                            {isSubmitting
+                                ? 'Przetwarzanie...'
+                                : isCatering
+                                    ? 'Zamów katering'
+                                    : 'Zamów i zapłać'}
                         </button>
                     </div>
                 )}

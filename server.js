@@ -994,10 +994,30 @@ app.delete("/api/reviews/:id", requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
+// Oblicza wymagany czas wyprzedzenia (w minutach) w zależności od liczby porcji
+function getRequiredPrepMinutes(totalPortions) {
+  if (totalPortions <= 4) return 45;
+  if (totalPortions <= 15) {
+    const extraGroups = Math.ceil((totalPortions - 4) / 3);
+    return 45 + extraGroups * 15; // od 60 min do 105 min (1h 45m)
+  }
+  return 24 * 60; // Katering (16+ porcji) -> minimum 24 godziny
+}
+
+function formatPrepTimeLabel(minutes) {
+  if (minutes >= 1440) {
+    const hours = Math.round(minutes / 60);
+    return `${hours} godz.`;
+  }
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h} godz.` : `${h} godz. ${m} min`;
+}
+
+
 // Przyjmowanie zamówień i zapis w bazie danych (z planowaniem dostawy i walidacją godzin)
 app.post("/api/orders", optionalAuth, async (req, res) => {
-  console.log("--- NOWE ZAMÓWIENIE Z FRONTU ---");
-  console.log("ODEBRANE BODY:", JSON.stringify(req.body, null, 2));
   const {
     items,
     customerName,
@@ -1009,48 +1029,79 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
     deliveryNotes,
     scheduledDate,
     scheduledTime,
+    companyNip,
   } = req.body;
 
+  // 1. Walidacja koszyka i liczby porcji (katering vs standard)
   if (!items || items.length === 0) {
     return res.status(400).json({ error: "Koszyk nie może być pusty." });
   }
-  if (!customerName || !customerPhone || !scheduledDate || !scheduledTime) {
-    return res
-        .status(400)
-        .json({ error: "Uzupełnij imię, telefon, datę oraz godzinę." });
-  }
-  if (
-      deliveryType === "delivery" &&
-      (!deliveryStreet?.trim() || !deliveryCity?.trim())
-  ) {
-    return res
-        .status(400)
-        .json({ error: "Podaj pełny adres dostawy (ulica i miasto)." });
+
+  const totalPortions = items.reduce(
+    (sum, item) => sum + (Number(item.quantity) || 1),
+    0
+  );
+
+  if (totalPortions > 100) {
+    return res.status(400).json({
+      error:
+        "Zamówienia powyżej 100 porcji realizujemy wyłącznie po kontakcie telefonicznym z restauracją.",
+    });
   }
 
+  const isCatering = totalPortions >= 16;
+
+  // Katering dostępny wyłącznie dla zalogowanych klientów
+  if (isCatering && !req.user) {
+    return res.status(401).json({
+      error:
+        "Zamówienia kateringowe (od 16 porcji) są dostępne wyłącznie dla zalogowanych klientów. Zaloguj się lub załóż konto.",
+    });
+  }
+
+  if (!customerName || !customerPhone || !scheduledDate || !scheduledTime) {
+    return res
+      .status(400)
+      .json({ error: "Uzupełnij imię, telefon, datę oraz godzinę." });
+  }
+  if (
+    deliveryType === "delivery" &&
+    (!deliveryStreet?.trim() || !deliveryCity?.trim())
+  ) {
+    return res
+      .status(400)
+      .json({ error: "Podaj pełny adres dostawy (ulica i miasto)." });
+  }
+
+  // 2. Dynamiczna walidacja czasu wyprzedzenia (skalowana do liczby porcji)
   if (isDateTimeInPast(scheduledDate, scheduledTime)) {
     return res.status(400).json({ error: "Wybrany termin już minął." });
   }
 
+  const requiredPrepMinutes = getRequiredPrepMinutes(totalPortions);
   const [year, month, day] = String(scheduledDate).split("-").map(Number);
   const [hours, minutes] = String(scheduledTime).split(":").map(Number);
   const targetDateTime = new Date(year, month - 1, day, hours, minutes, 0);
-  const minPreparationTime = new Date(Date.now() + 45 * 60 * 1000);
+  const minPreparationTime = new Date(
+    Date.now() + requiredPrepMinutes * 60 * 1000
+  );
 
   if (targetDateTime < minPreparationTime) {
     return res.status(400).json({
-      error:
-          "Potrzebujemy minimum 45 minut na przygotowanie zamówienia. Wybierz późniejszą godzinę.",
+      error: `Dla ${totalPortions} porcji wymagamy minimum ${formatPrepTimeLabel(
+        requiredPrepMinutes
+      )} wyprzedzenia. Wybierz późniejszy termin.`,
     });
   }
 
   try {
+    // 3. Walidacja godzin otwarcia z bazy danych
     const openingHours = await getOpeningHours(scheduledDate);
 
     if (!openingHours) {
       return res.status(400).json({
         error:
-            "W wybranym dniu restauracja jest zamknięta. Wybierz inny termin.",
+          "W wybranym dniu restauracja jest zamknięta. Wybierz inny termin.",
       });
     }
 
@@ -1059,12 +1110,16 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
     const closeMinutes = timeToMinutes(openingHours.close) - 30;
 
     if (requestedMinutes < openMinutes || requestedMinutes > closeMinutes) {
-      const lastOrderHour = `${String(Math.floor(closeMinutes / 60)).padStart(2, "0")}:${String(closeMinutes % 60).padStart(2, "0")}`;
+      const lastOrderHour = `${String(Math.floor(closeMinutes / 60)).padStart(
+        2,
+        "0"
+      )}:${String(closeMinutes % 60).padStart(2, "0")}`;
       return res.status(400).json({
         error: `W wybranym dniu zamówienia realizujemy w godzinach ${openingHours.open}–${lastOrderHour}.`,
       });
     }
 
+    // 4. Bezpieczne przeliczenie kwoty i darmowa dostawa dla kateringu
     const parseSafeNumber = (val) => {
       if (typeof val === "number" && !Number.isNaN(val)) return val;
       if (typeof val === "string") {
@@ -1077,18 +1132,21 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
 
     const itemsSubtotal = items.reduce((sum, item) => {
       const unitPrice = parseSafeNumber(
-          item.price ??
+        item.price ??
           item.unit_price ??
-          item.total_price / (item.quantity || 1),
+          item.total_price / (item.quantity || 1)
       );
       const qty = parseSafeNumber(item.quantity) || 1;
       return sum + unitPrice * qty;
     }, 0);
 
     const deliveryFee =
-        deliveryType === "delivery" && itemsSubtotal < 150 ? 15.0 : 0.0;
+      deliveryType === "delivery" && !isCatering && itemsSubtotal < 150
+        ? 15.0
+        : 0.0;
     const finalTotalPrice = Number((itemsSubtotal + deliveryFee).toFixed(2));
 
+    // 5. Zapis w transakcji SQL
     const client = await pool.connect();
 
     try {
@@ -1098,10 +1156,10 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
         INSERT INTO orders (
           total_price, delivery_fee, customer_name, customer_email, customer_phone,
           delivery_type, delivery_street, delivery_city, delivery_notes,
-          scheduled_date, scheduled_time, user_id
+          scheduled_date, scheduled_time, user_id, is_catering, company_nip
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-          RETURNING id;
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+        RETURNING id;
       `;
 
       const orderValues = [
@@ -1114,15 +1172,17 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
         deliveryType === "delivery" ? deliveryStreet.trim() : null,
         deliveryType === "delivery" ? deliveryCity.trim() : null,
         deliveryType === "delivery" && deliveryNotes
-            ? deliveryNotes.trim()
-            : null,
+          ? deliveryNotes.trim()
+          : null,
         scheduledDate,
         scheduledTime,
         req.user ? req.user.id : null,
+        isCatering,
+        isCatering && companyNip ? companyNip.trim() : null,
       ];
 
       const orderResult = await client.query(orderQuery, orderValues);
-      const orderId = orderResult.rows[0].id;
+      const orderId = orderResult.rows.at(0).id;
 
       const itemQuery = `
         INSERT INTO order_items (order_id, dish_id, dish_name, quantity, price, special_notes)
@@ -1141,6 +1201,7 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
       }
 
       await client.query("COMMIT");
+
       if (customerEmail && customerEmail.trim()) {
         try {
           await sendOrderEmail({
@@ -1157,22 +1218,25 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
             scheduledTime,
             items,
             finalTotalPrice,
+            isCatering,
+            companyNip: isCatering && companyNip ? companyNip.trim() : null,
           });
-          console.log(
-              `Potwierdzenie zamówienia wysłane na: ${customerEmail.trim()}`,
-          );
         } catch (emailErr) {
           console.error(
-              "Błąd podczas wysyłania e-maila z zamówieniem:",
-              emailErr.message,
+            "Błąd podczas wysyłania e-maila z zamówieniem:",
+            emailErr.message
           );
         }
       }
+
       res.status(201).json({
         success: true,
-        message: "Zamówienie zostało pomyślnie zapisane!",
-        orderId: orderId,
+        message: isCatering
+          ? "Zamówienie kateringowe zostało pomyślnie przyjęte!"
+          : "Zamówienie zostało pomyślnie zapisane!",
+        orderId,
         finalTotal: finalTotalPrice,
+        isCatering,
       });
     } catch (dbErr) {
       await client.query("ROLLBACK");
@@ -1183,10 +1247,11 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
   } catch (err) {
     console.error("Błąd podczas zapisywania zamówienia:", err.message);
     res
-        .status(500)
-        .json({ error: "Wystąpił błąd serwera podczas składania zamówienia." });
+      .status(500)
+      .json({ error: "Wystąpił błąd serwera podczas składania zamówienia." });
   }
 });
+
 
 function timeToMinutes(timeStr) {
   const [hours, minutes] = String(timeStr).split(":").map(Number);
@@ -1305,29 +1370,29 @@ async function sendReservationEmail({
 }
 
 async function sendOrderEmail({
-                                orderId,
-                                customerName,
-                                customerEmail,
-                                customerPhone,
-                                deliveryType,
-                                deliveryStreet,
-                                deliveryCity,
-                                deliveryNotes,
-                                deliveryFee,
-                                scheduledDate,
-                                scheduledTime,
-                                items,
-                                finalTotalPrice,
-                              }) {
+  orderId,
+  customerName,
+  customerEmail,
+  customerPhone,
+  deliveryType,
+  deliveryStreet,
+  deliveryCity,
+  deliveryNotes,
+  deliveryFee,
+  scheduledDate,
+  scheduledTime,
+  items,
+  finalTotalPrice,
+  isCatering = false,
+  companyNip = null,
+}) {
   const configResult = await pool.query(
-      "SELECT email_user, email_pass, email_from FROM email_config LIMIT 1",
+    "SELECT email_user, email_pass, email_from FROM email_config LIMIT 1"
   );
-  const config = configResult.rows[0];
+  const config = configResult.rows.at(0);
 
   if (!config || !config.email_user || !config.email_pass) {
-    console.warn(
-        "Brak konfiguracji e-mail w tabeli email_config – pominięto wysyłkę maila",
-    );
+    console.warn("Brak konfiguracji e-mail w tabeli email_config – pominięto wysyłkę maila");
     return;
   }
 
@@ -1342,34 +1407,38 @@ async function sendOrderEmail({
   });
 
   const itemsListHtml = items
-      .map(
-          (item) =>
-              `<li><strong>${item.dish_name || item.name}</strong> × ${item.quantity} — ${(
-                  Number(item.price) * Number(item.quantity)
-              ).toFixed(2)} zł${
-                  item.special_notes || item.notes
-                      ? ` <em>(${item.special_notes || item.notes})</em>`
-                      : ""
-              }</li>`,
-      )
-      .join("");
+    .map(
+      (item) =>
+        `<li><strong>${item.dish_name || item.name}</strong> × ${item.quantity} — ${(
+          Number(item.price) * Number(item.quantity)
+        ).toFixed(2)} zł${
+          item.special_notes || item.notes ? ` <em>(${item.special_notes || item.notes})</em>` : ""
+        }</li>`
+    )
+    .join("");
+
+  const cateringHtml = isCatering
+    ? `<li><strong>Typ zamówienia:</strong> <span style="color: #6e1e2b; font-weight: bold;">KATERING</span></li>
+       ${companyNip ? `<li><strong>Dane do faktury (Firma / NIP):</strong> ${companyNip}</li>` : ""}`
+    : "";
 
   const deliveryDetailsHtml =
-      deliveryType === "delivery"
-          ? `<li><strong>Sposób realizacji:</strong> Dostawa (${deliveryStreet}, ${deliveryCity})</li>
+    deliveryType === "delivery"
+      ? `<li><strong>Sposób realizacji:</strong> Dostawa (${deliveryStreet}, ${deliveryCity})</li>
          ${deliveryNotes ? `<li><strong>Uwagi dla kuriera:</strong> ${deliveryNotes}</li>` : ""}
          <li><strong>Koszt dostawy:</strong> ${deliveryFee === 0 ? "Gratis" : `${deliveryFee.toFixed(2)} zł`}</li>`
-          : `<li><strong>Sposób realizacji:</strong> Odbiór osobisty w restauracji</li>`;
+      : `<li><strong>Sposób realizacji:</strong> Odbiór osobisty w restauracji</li>`;
 
   await transporter.sendMail({
     from: `"Restauracja" <${config.email_from || config.email_user}>`,
     to: customerEmail,
-    subject: `Potwierdzenie zamówienia nr #${orderId}`,
+    subject: `${isCatering ? "[KATERING] " : ""}Potwierdzenie zamówienia nr #${orderId}`,
     html: `
       <div style="font-family: Arial, sans-serif; color: #24201c; line-height: 1.6;">
-        <h2>Dziękujemy za zamówienie w naszej restauracji</h2>
+        <h2>Dziękujemy za ${isCatering ? "zamówienie kateringowe" : "zamówienie"} w naszej restauracji</h2>
         <p>Cześć <strong>${customerName}</strong>, Twoje zamówienie <strong>#${orderId}</strong> zostało przyjęte do realizacji.</p>
         <ul>
+          ${cateringHtml}
           <li><strong>Zaplanowany termin:</strong> ${scheduledDate} o godz. ${scheduledTime}</li>
           <li><strong>Telefon kontaktowy:</strong> ${customerPhone}</li>
           ${deliveryDetailsHtml}
@@ -1384,6 +1453,7 @@ async function sendOrderEmail({
     `,
   });
 }
+
 
 // Przyjmowanie rezerwacji stolików i zapis w bazie danych (z losowaniem stolika 1-50 i min. 3h odstępu)
 app.post("/api/reservations", async (req, res) => {
