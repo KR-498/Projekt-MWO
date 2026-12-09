@@ -1,11 +1,15 @@
+import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useCart } from './CartContext';
 import { useAuth } from './AuthContext';
 import CartSidebar from './CartSidebar';
+import MyOrdersModal from './MyOrdersModal';
 import logo from './assets/logo.png'; 
+
 export default function Navbar() {
     const { cartItems, setIsCartOpen } = useCart();
     const { user, isAuthenticated, isAdmin, setIsAuthModalOpen, setIsAdminSettingsOpen, logout } = useAuth();
+    const [isMyOrdersOpen, setIsMyOrdersOpen] = useState(false);
 
     const totalItemsCount = cartItems.reduce((total, item) => total + item.quantity, 0);
 
@@ -13,14 +17,12 @@ export default function Navbar() {
         <header id="hednav">
             <div className="site-brand">
                 <NavLink to="/" className="brand notranslate" translate="no" style={{ textDecoration: 'none' }}>
-                    {/* LOGO */}
                     <img 
                         src={logo} 
                         alt="Sapore & Amore Logo" 
                         className="brand-logo" 
                     />
                     <div>
-                        {/* SEKCJA NAZWY */}
                         <strong>SAPORE & AMORE</strong>
                         <small>RISTORANTE ITALIANO</small>
                     </div>
@@ -43,6 +45,13 @@ export default function Navbar() {
                         <span className="nav-user__greeting">
                             Cześć, <strong className="notranslate" translate="no">{user.name.split(' ').at(0)}</strong>
                         </span>
+                        <button
+                            type="button"
+                            onClick={() => setIsMyOrdersOpen(true)}
+                            className="nav-orders-btn"
+                        >
+                            Moje zamówienia
+                        </button>
                         {isAdmin && (
                             <button
                                 type="button"
@@ -85,7 +94,6 @@ export default function Navbar() {
                     </button>
                 )}
 
-                {/* PRZYCISK OTWIERAJĄCY PANEL KOSZYKA */}
                 <button 
                     className="navbar-cart-btn notranslate" 
                     translate="no"
@@ -102,6 +110,7 @@ export default function Navbar() {
             </nav>
 
             <CartSidebar />
+            <MyOrdersModal isOpen={isMyOrdersOpen} onClose={() => setIsMyOrdersOpen(false)} />
         </header>
     );
 }
