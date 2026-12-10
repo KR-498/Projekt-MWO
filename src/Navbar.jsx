@@ -4,7 +4,7 @@ import { useCart } from './CartContext';
 import { useAuth } from './AuthContext';
 import CartSidebar from './CartSidebar';
 import MyOrdersModal from './MyOrdersModal';
-import logo from './assets/logo.png'; 
+import logo from './assets/logo.png';
 
 export default function Navbar() {
     const { cartItems, setIsCartOpen } = useCart();
@@ -17,10 +17,10 @@ export default function Navbar() {
         <header id="hednav">
             <div className="site-brand">
                 <NavLink to="/" className="brand notranslate" translate="no" style={{ textDecoration: 'none' }}>
-                    <img 
-                        src={logo} 
-                        alt="Sapore & Amore Logo" 
-                        className="brand-logo" 
+                    <img
+                        src={logo}
+                        alt="Sapore & Amore Logo"
+                        className="brand-logo"
                     />
                     <div>
                         <strong>SAPORE & AMORE</strong>
@@ -94,8 +94,8 @@ export default function Navbar() {
                     </button>
                 )}
 
-                <button 
-                    className="navbar-cart-btn notranslate" 
+                <button
+                    className="navbar-cart-btn notranslate"
                     translate="no"
                     onClick={() => setIsCartOpen(true)}
                     style={{ position: 'relative', background: 'none', border: 'none', cursor: 'pointer', fontSize: '1.4rem', padding: '5px', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
