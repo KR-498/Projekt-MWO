@@ -1,13 +1,23 @@
-import { createContext, useContext, useState, useMemo } from 'react';
+import { createContext, useContext, useState, useMemo, useEffect, useRef } from 'react';
+import { useAuth } from './AuthContext';
 
 const CartContext = createContext(null);
 
 export function CartProvider({ children }) {
     const [cartItems, setCartItems] = useState([]);
-    // POPRAWKA: Stan przeniesiony do wnętrza komponentu Providera
     const [isCartOpen, setIsCartOpen] = useState(false);
 
-    // Funkcja dodawania do koszyka – przygotowana na strukturę z modalu menu
+    const { user } = useAuth();
+    const prevUserRef = useRef(user);
+
+    // Automatyczne czyszczenie koszyka wyłącznie w momencie wylogowania (user -> null)
+    useEffect(() => {
+        if (prevUserRef.current && !user) {
+            setCartItems([]);
+        }
+        prevUserRef.current = user;
+    }, [user]);
+
     const addToCart = (newItem) => {
         setCartItems((prevItems) => {
             const existingItemIndex = prevItems.findIndex(
@@ -30,7 +40,6 @@ export function CartProvider({ children }) {
         });
     };
 
-
     const updateQuantity = (dishId, specialNotes, newQuantity) => {
         if (newQuantity < 1) {
             removeFromCart(dishId, specialNotes);
@@ -43,24 +52,21 @@ export function CartProvider({ children }) {
                     ? { 
                         ...item, 
                         quantity: newQuantity, 
-                     total_price: item.price * newQuantity 
+                        total_price: item.price * newQuantity 
                     }
                     : item
             )
         );
     };
 
-    // Funkcja usuwania pojedynczej pozycji z koszyka
     const removeFromCart = (dishId, specialNotes) => {
         setCartItems((prevItems) =>
             prevItems.filter((item) => !(item.dish_id === dishId && item.special_notes === specialNotes))
         );
     };
 
-    // Czyszczenie koszyka (np. po pomyślnym wysłaniu zamówienia na serwer)
     const clearCart = () => setCartItems([]);
 
-    // Automatyczne przeliczanie sumy całego koszyka
     const cartTotal = useMemo(() => {
         return cartItems.reduce((sum, item) => sum + item.total_price, 0);
     }, [cartItems]);
