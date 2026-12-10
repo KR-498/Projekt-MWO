@@ -68,7 +68,7 @@
 }
 
 .about-values strong {
-    color: var(--burgundy);
+    color: var(--burgundy-text);
 }
 
 .about-values span {
