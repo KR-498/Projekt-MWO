@@ -69,6 +69,34 @@ app.get("/api/categories", async (req, res) => {
   }
 });
 
+// Pobieranie dań dziecięcych z tabel child_dishes oraz child_dishes_categories
+app.get("/api/child-dishes", async (req, res) => {
+  try {
+    const query = `
+      SELECT
+        d.id,
+        d.category_id,
+        d.name,
+        d.description,
+        d.price,
+        d.tag,
+        d.is_available,
+        d.image_url,
+        c.name AS category_name,
+        c.display_order
+      FROM child_dishes d
+      JOIN child_dishes_categories c ON d.category_id = c.id
+      WHERE d.is_available = TRUE
+      ORDER BY c.display_order, d.id;
+    `;
+    const result = await pool.query(query);
+    res.json(result.rows);
+  } catch (err) {
+    console.error("Błąd pobierania menu dziecięcego:", err.message);
+    res.status(500).json({ error: "Błąd serwera podczas pobierania menu dziecięcego" });
+  }
+});
+
 // Pobieranie godzin otwarcia z bazy danych
 app.get("/api/opening-hours", async (req, res) => {
   try {
@@ -931,6 +959,34 @@ app.get("/api/dishes/ranking", async (req, res) => {
   } catch (err) {
     console.error("Błąd pobierania rankingu potraw:", err.message);
     res.status(500).json({ error: "Błąd serwera podczas pobierania rankingu." });
+  }
+});
+
+app.get("/api/dishes", async (req, res) => {
+  try {
+    const query = `
+      SELECT
+        d.id,
+        d.category_id,
+        d.name,
+        d.description,
+        d.price,
+        d.tag,
+        d.is_available,
+        d.image_url,
+        d.menu_type,
+        c.name AS category_name,
+        c.display_order
+      FROM dishes d
+             JOIN categories c ON d.category_id = c.id
+      WHERE d.is_available = TRUE
+      ORDER BY c.display_order, d.id;
+    `;
+    const result = await pool.query(query);
+    res.json(result.rows);
+  } catch (err) {
+    console.error("Błąd połączenia z bazą w chmurze:", err.message);
+    res.status(500).json({ error: "Błąd serwera podczas pobierania menu" });
   }
 });
 
