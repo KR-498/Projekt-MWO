@@ -3,6 +3,14 @@ import { useAuth } from './AuthContext';
 
 const CartContext = createContext(null);
 
+function isSameCartItem(item, dishId, specialNotes, isKidsDish = false) {
+    return (
+        item.dish_id === dishId &&
+        item.special_notes === specialNotes &&
+        Boolean(item.is_kids_dish) === Boolean(isKidsDish)
+    );
+}
+
 export function CartProvider({ children }) {
     const [cartItems, setCartItems] = useState([]);
     const [isCartOpen, setIsCartOpen] = useState(false);
@@ -20,8 +28,13 @@ export function CartProvider({ children }) {
 
     const addToCart = (newItem) => {
         setCartItems((prevItems) => {
-            const existingItemIndex = prevItems.findIndex(
-                (item) => item.dish_id === newItem.dish_id && item.special_notes === newItem.special_notes
+            const existingItemIndex = prevItems.findIndex((item) =>
+                isSameCartItem(
+                    item,
+                    newItem.dish_id,
+                    newItem.special_notes,
+                    newItem.is_kids_dish
+                )
             );
 
             if (existingItemIndex > -1) {
@@ -36,32 +49,34 @@ export function CartProvider({ children }) {
                 });
             }
 
-            return [...prevItems, { ...newItem }];
+            return [...prevItems, { ...newItem, is_kids_dish: Boolean(newItem.is_kids_dish) }];
         });
     };
 
-    const updateQuantity = (dishId, specialNotes, newQuantity) => {
+    const updateQuantity = (dishId, specialNotes, newQuantity, isKidsDish = false) => {
         if (newQuantity < 1) {
-            removeFromCart(dishId, specialNotes);
+            removeFromCart(dishId, specialNotes, isKidsDish);
             return;
         }
 
         setCartItems((prevItems) =>
             prevItems.map((item) =>
-                item.dish_id === dishId && item.special_notes === specialNotes
-                    ? { 
-                        ...item, 
-                        quantity: newQuantity, 
-                        total_price: item.price * newQuantity 
+                isSameCartItem(item, dishId, specialNotes, isKidsDish)
+                    ? {
+                        ...item,
+                        quantity: newQuantity,
+                        total_price: item.price * newQuantity,
                     }
                     : item
             )
         );
     };
 
-    const removeFromCart = (dishId, specialNotes) => {
+    const removeFromCart = (dishId, specialNotes, isKidsDish = false) => {
         setCartItems((prevItems) =>
-            prevItems.filter((item) => !(item.dish_id === dishId && item.special_notes === specialNotes))
+            prevItems.filter(
+                (item) => !isSameCartItem(item, dishId, specialNotes, isKidsDish)
+            )
         );
     };
 
@@ -79,7 +94,7 @@ export function CartProvider({ children }) {
         updateQuantity,
         cartTotal,
         isCartOpen,
-        setIsCartOpen
+        setIsCartOpen,
     };
 
     return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
