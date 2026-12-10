@@ -9,6 +9,21 @@ export default function MyOrdersModal({ isOpen, onClose }) {
     const [actionMsg, setActionMsg] = useState(null);
     const [cancellingId, setCancellingId] = useState(null);
     const [activeTab, setActiveTab] = useState('upcoming'); // 'upcoming' | 'past'
+    const [isDark, setIsDark] = useState(() =>
+        typeof document !== 'undefined' &&
+        document.documentElement.getAttribute('data-theme') === 'dark'
+    );
+
+    useEffect(() => {
+        if (typeof document === 'undefined') return;
+        const root = document.documentElement;
+        const syncTheme = () => setIsDark(root.getAttribute('data-theme') === 'dark');
+        syncTheme();
+
+        const observer = new MutationObserver(syncTheme);
+        observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+        return () => observer.disconnect();
+    }, []);
 
     const fetchMyOrders = useCallback(async () => {
         if (!token) return;
@@ -70,6 +85,7 @@ export default function MyOrdersModal({ isOpen, onClose }) {
             setCancellingId(null);
         }
     };
+
     const now = new Date();
     const isOrderUpcoming = (order) => {
         const status = String(order.status || 'pending').toLowerCase();
@@ -87,14 +103,46 @@ export default function MyOrdersModal({ isOpen, onClose }) {
     const getStatusLabel = (status) => {
         switch (String(status || 'pending').toLowerCase()) {
             case 'cancelled':
-                return { text: 'Odwołane', color: '#b3261e', bg: '#fdecea' };
+                return {
+                    text: 'Odwołane',
+                    color: isDark ? '#ff8a80' : '#b3261e',
+                    bg: isDark ? 'rgba(179, 38, 30, 0.22)' : '#fdecea',
+                    border: isDark ? 'rgba(255, 138, 128, 0.35)' : 'transparent',
+                };
             case 'completed':
-                return { text: 'Zrealizowane', color: '#2e7d32', bg: '#edf7ed' };
+                return {
+                    text: 'Zrealizowane',
+                    color: isDark ? '#81c784' : '#2e7d32',
+                    bg: isDark ? 'rgba(46, 125, 50, 0.22)' : '#edf7ed',
+                    border: isDark ? 'rgba(129, 199, 132, 0.35)' : 'transparent',
+                };
             case 'confirmed':
-                return { text: 'Potwierdzone', color: '#2e7d32', bg: '#edf7ed' };
+                return {
+                    text: 'Potwierdzone',
+                    color: isDark ? '#81c784' : '#2e7d32',
+                    bg: isDark ? 'rgba(46, 125, 50, 0.22)' : '#edf7ed',
+                    border: isDark ? 'rgba(129, 199, 132, 0.35)' : 'transparent',
+                };
             default:
-                return { text: 'Przyjęte do realizacji', color: 'var(--burgundy)', bg: '#f7eff0' };
+                return {
+                    text: 'Przyjęte do realizacji',
+                    color: isDark ? '#f2b8c6' : '#6e1e2b',
+                    bg: isDark ? 'rgba(110, 30, 43, 0.32)' : '#f7eff0',
+                    border: isDark ? 'rgba(242, 184, 198, 0.32)' : 'transparent',
+                };
         }
+    };
+
+    const cancelButtonStyle = {
+        background: isDark ? 'rgba(179, 38, 30, 0.22)' : '#fdecea',
+        color: isDark ? '#ff8a80' : '#b3261e',
+        border: isDark ? '1px solid rgba(255, 138, 128, 0.35)' : '1px solid #f5c2c0',
+        padding: '0.4rem 0.85rem',
+        lineHeight: 1.2,
+        borderRadius: '4px',
+        fontSize: '0.78rem',
+        fontWeight: 600,
+        cursor: 'pointer',
     };
 
     return (
@@ -103,6 +151,7 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                 onClick={(e) => e.stopPropagation()}
                 style={{
                     background: 'var(--cream)',
+                    color: 'var(--ink)',
                     width: '100%',
                     maxWidth: '620px',
                     maxHeight: '88vh',
@@ -132,7 +181,14 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                     ×
                 </button>
 
-                <h2 style={{ fontFamily: 'var(--serif)', marginBottom: '1.2rem', textAlign: 'center' }}>
+                <h2
+                    style={{
+                        fontFamily: 'var(--serif)',
+                        color: 'var(--ink)',
+                        marginBottom: '1.2rem',
+                        textAlign: 'center',
+                    }}
+                >
                     Moje zamówienia
                 </h2>
 
@@ -162,6 +218,7 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                         {actionMsg}
                     </div>
                 )}
+
                 {loading ? (
                     <p style={{ textAlign: 'center', color: 'var(--muted)', padding: '2rem 0' }}>
                         Wczytywanie Twoich zamówień...
@@ -180,7 +237,8 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                                 <div
                                     key={order.id}
                                     style={{
-                                        background: '#ffffff',
+                                        background: 'var(--surface)',
+                                        color: 'var(--ink)',
                                         border: '1px solid var(--line)',
                                         borderRadius: '6px',
                                         padding: '1.1rem 1.25rem',
@@ -218,8 +276,8 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                                                 </span>
                                             )}
                                             <div style={{ fontSize: '0.82rem', color: 'var(--muted)', marginTop: '0.2rem' }}>
-                                                Termin: <strong>{order.scheduled_date}</strong> o godz.{' '}
-                                                <strong>{order.scheduled_time}</strong> •{' '}
+                                                Termin: <strong style={{ color: 'var(--ink)' }}>{order.scheduled_date}</strong> o godz.{' '}
+                                                <strong style={{ color: 'var(--ink)' }}>{order.scheduled_time}</strong> •{' '}
                                                 {order.delivery_type === 'delivery'
                                                     ? `Dostawa (${order.delivery_street}, ${order.delivery_city})`
                                                     : 'Odbiór osobisty'}
@@ -230,10 +288,12 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                                             style={{
                                                 background: statusBadge.bg,
                                                 color: statusBadge.color,
+                                                border: `1px solid ${statusBadge.border}`,
                                                 fontSize: '0.74rem',
                                                 fontWeight: 600,
                                                 padding: '0.25rem 0.65rem',
                                                 borderRadius: '4px',
+                                                whiteSpace: 'nowrap',
                                             }}
                                         >
                                             {statusBadge.text}
@@ -259,7 +319,9 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                                                         </em>
                                                     )}
                                                 </span>
-                                                <span>{(Number(item.price) * Number(item.quantity)).toFixed(2)} zł</span>
+                                                <span style={{ color: 'var(--ink)' }}>
+                                                    {(Number(item.price) * Number(item.quantity)).toFixed(2)} zł
+                                                </span>
                                             </li>
                                         ))}
                                     </ul>
@@ -268,14 +330,14 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                                         style={{
                                             display: 'flex',
                                             justifyContent: 'space-between',
-                                            alignItems: 'center',
+                                            alignItems: 'baseline',
                                             flexWrap: 'wrap',
                                             gap: '0.75rem',
                                             paddingTop: '0.75rem',
                                             borderTop: '1px solid var(--line)',
                                         }}
                                     >
-                                        <div style={{ fontSize: '0.92rem' }}>
+                                        <div style={{ fontSize: '0.92rem', color: 'var(--ink)' }}>
                                             Razem: <strong>{Number(order.total_price).toFixed(2)} zł</strong>
                                             {Number(order.delivery_fee) > 0 && (
                                                 <small style={{ color: 'var(--muted)', marginLeft: '0.35rem' }}>
@@ -290,16 +352,7 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                                                     type="button"
                                                     onClick={() => handleCancelOrder(order)}
                                                     disabled={cancellingId === order.id}
-                                                    style={{
-                                                        background: '#fdecea',
-                                                        color: '#b3261e',
-                                                        border: '1px solid #f5c2c0',
-                                                        padding: '0.4rem 0.85rem',
-                                                        borderRadius: '4px',
-                                                        fontSize: '0.78rem',
-                                                        fontWeight: 600,
-                                                        cursor: 'pointer',
-                                                    }}
+                                                    style={cancelButtonStyle}
                                                 >
                                                     {cancellingId === order.id ? 'Odwoływanie...' : 'Odwołaj zamówienie'}
                                                 </button>
