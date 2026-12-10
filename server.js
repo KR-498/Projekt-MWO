@@ -295,12 +295,12 @@ function slugifyDishName(name) {
     ż: "z",
   };
   return (
-    String(name || "")
-      .toLowerCase()
-      .replace(/[ąćęłńóśźż]/g, (ch) => polishMap[ch] || ch)
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 40) || "posilek"
+      String(name || "")
+          .toLowerCase()
+          .replace(/[ąćęłńóśźż]/g, (ch) => polishMap[ch] || ch)
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 40) || "posilek"
   );
 }
 
@@ -337,10 +337,10 @@ async function deleteDishImageFileIfUnused(imageUrl, dbQueryable = pool) {
   if (!imageUrl || typeof imageUrl !== "string") return;
 
   const cleanRel = imageUrl
-    .trim()
-    .split(/[?#]/)[0]
-    .replace(/\\/g, "/")
-    .replace(/^\/+/, "");
+      .trim()
+      .split(/[?#]/)[0]
+      .replace(/\\/g, "/")
+      .replace(/^\/+/, "");
 
   const match = cleanRel.match(/^res\/dishes\/([^/]+)$/);
   if (!match) return;
@@ -354,11 +354,11 @@ async function deleteDishImageFileIfUnused(imageUrl, dbQueryable = pool) {
 
   try {
     const usageRes = await dbQueryable.query(
-      `SELECT COUNT(*)::int AS cnt
-       FROM dishes
-       WHERE is_available = TRUE
-         AND (image_url = $1 OR image_url = $2)`,
-      [`/res/dishes/${fileName}`, `res/dishes/${fileName}`],
+        `SELECT COUNT(*)::int AS cnt
+         FROM dishes
+         WHERE is_available = TRUE
+           AND (image_url = $1 OR image_url = $2)`,
+        [`/res/dishes/${fileName}`, `res/dishes/${fileName}`],
     );
     if ((usageRes.rows[0]?.cnt ?? 0) > 0) {
       return;
@@ -368,8 +368,8 @@ async function deleteDishImageFileIfUnused(imageUrl, dbQueryable = pool) {
   } catch (err) {
     if (err.code !== "ENOENT") {
       console.error(
-        `Nie udało się usunąć pliku zdjęcia (${fileName}):`,
-        err.message,
+          `Nie udało się usunąć pliku zdjęcia (${fileName}):`,
+          err.message,
       );
     }
   }
@@ -413,14 +413,14 @@ app.post("/api/dishes", requireAuth, requireAdmin, async (req, res) => {
 
   if (!image_data || typeof image_data !== "string") {
     return res
-      .status(400)
-      .json({ error: "Wybierz zdjęcie posiłku z komputera." });
+        .status(400)
+        .json({ error: "Wybierz zdjęcie posiłku z komputera." });
   }
 
   try {
     const catCheck = await pool.query(
-      "SELECT id, name, display_order FROM categories WHERE id = $1",
-      [categoryIdNum],
+        "SELECT id, name, display_order FROM categories WHERE id = $1",
+        [categoryIdNum],
     );
     if (catCheck.rows.length === 0) {
       return res.status(404).json({ error: "Wybrana kategoria nie istnieje." });
@@ -429,17 +429,17 @@ app.post("/api/dishes", requireAuth, requireAdmin, async (req, res) => {
     const savedImagePath = await saveUploadedDishImage(image_data, trimmedName);
 
     const insertRes = await pool.query(
-      `INSERT INTO dishes (category_id, name, description, price, tag, is_available, image_url)
-       VALUES ($1, $2, $3, $4, $5, TRUE, $6)
-       RETURNING id, category_id, name, description, price, tag, is_available, image_url;`,
-      [
-        categoryIdNum,
-        trimmedName,
-        cleanDesc,
-        parsedPrice.toFixed(2),
-        cleanTag,
-        savedImagePath,
-      ],
+        `INSERT INTO dishes (category_id, name, description, price, tag, is_available, image_url)
+         VALUES ($1, $2, $3, $4, $5, TRUE, $6)
+           RETURNING id, category_id, name, description, price, tag, is_available, image_url;`,
+        [
+          categoryIdNum,
+          trimmedName,
+          cleanDesc,
+          parsedPrice.toFixed(2),
+          cleanTag,
+          savedImagePath,
+        ],
     );
 
     const createdDish = {
@@ -471,8 +471,8 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
 
   try {
     const existingRes = await pool.query(
-      "SELECT id, category_id, name, description, price, tag, is_available, image_url FROM dishes WHERE id = $1",
-      [dishId],
+        "SELECT id, category_id, name, description, price, tag, is_available, image_url FROM dishes WHERE id = $1",
+        [dishId],
     );
     if (existingRes.rows.length === 0) {
       return res.status(404).json({ error: "Nie znaleziono takiego posiłku." });
@@ -482,7 +482,7 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
     const { category_id, name, description, price, tag, image_data } = req.body;
 
     const trimmedName =
-      name !== undefined ? String(name || "").trim() : String(existing.name || "").trim();
+        name !== undefined ? String(name || "").trim() : String(existing.name || "").trim();
     if (!trimmedName || trimmedName.length > 100) {
       return res.status(400).json({
         error: "Podaj nazwę posiłku (maksymalnie 100 znaków).",
@@ -490,15 +490,15 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
     }
 
     const categoryIdNum =
-      category_id !== undefined ? Number(category_id) : Number(existing.category_id);
+        category_id !== undefined ? Number(category_id) : Number(existing.category_id);
     if (!Number.isInteger(categoryIdNum) || categoryIdNum <= 0) {
       return res.status(400).json({ error: "Wybierz poprawną kategorię dania." });
     }
 
     const rawPriceStr =
-      price !== undefined
-        ? String(price ?? "").trim()
-        : Number(existing.price).toFixed(2);
+        price !== undefined
+            ? String(price ?? "").trim()
+            : Number(existing.price).toFixed(2);
     if (!/^\d+[.,]\d{2}$/.test(rawPriceStr)) {
       return res.status(400).json({
         error: "Cena musi mieć dokładnie 2 cyfry po przecinku (np. 39,00).",
@@ -511,21 +511,21 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
     }
 
     const cleanDesc =
-      description !== undefined
-        ? String(description || "").trim()
-        : String(existing.description || "").trim();
+        description !== undefined
+            ? String(description || "").trim()
+            : String(existing.description || "").trim();
     if (!cleanDesc) {
       return res.status(400).json({ error: "Podaj opis posiłku." });
     }
 
     const cleanTag =
-      tag !== undefined
-        ? String(tag || "").trim().slice(0, 30) || null
-        : existing.tag;
+        tag !== undefined
+            ? String(tag || "").trim().slice(0, 30) || null
+            : existing.tag;
 
     const catCheck = await pool.query(
-      "SELECT id, name, display_order FROM categories WHERE id = $1",
-      [categoryIdNum],
+        "SELECT id, name, display_order FROM categories WHERE id = $1",
+        [categoryIdNum],
     );
     if (catCheck.rows.length === 0) {
       return res.status(404).json({ error: "Wybrana kategoria nie istnieje." });
@@ -541,31 +541,31 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
     }
 
     const updateRes = await pool.query(
-      `UPDATE dishes
-       SET category_id = $1,
-           name = $2,
-           description = $3,
-           price = $4,
-           tag = $5,
-           image_url = $6
-       WHERE id = $7
-       RETURNING id, category_id, name, description, price, tag, is_available, image_url;`,
-      [
-        categoryIdNum,
-        trimmedName,
-        cleanDesc,
-        parsedPrice.toFixed(2),
-        cleanTag,
-        nextImageUrl,
-        dishId,
-      ],
+        `UPDATE dishes
+         SET category_id = $1,
+             name = $2,
+             description = $3,
+             price = $4,
+             tag = $5,
+             image_url = $6
+         WHERE id = $7
+           RETURNING id, category_id, name, description, price, tag, is_available, image_url;`,
+        [
+          categoryIdNum,
+          trimmedName,
+          cleanDesc,
+          parsedPrice.toFixed(2),
+          cleanTag,
+          nextImageUrl,
+          dishId,
+        ],
     );
 
     if (trimmedName !== existing.name) {
       try {
         await pool.query(
-          "UPDATE dish_reviews SET dish_name = $1 WHERE dish_id = $2",
-          [trimmedName, dishId],
+            "UPDATE dish_reviews SET dish_name = $1 WHERE dish_id = $2",
+            [trimmedName, dishId],
         );
       } catch {
         // Ignorujemy jeśli tabela opinii nie wymaga aktualizacji
@@ -618,16 +618,16 @@ app.delete("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
     await client.query("SAVEPOINT sp_delete_dish");
     try {
       const delRes = await client.query(
-        "DELETE FROM dishes WHERE id = $1 RETURNING id, name, image_url",
-        [dishId],
+          "DELETE FROM dishes WHERE id = $1 RETURNING id, name, image_url",
+          [dishId],
       );
       deletedRow = delRes.rows[0] || null;
     } catch (delErr) {
       await client.query("ROLLBACK TO SAVEPOINT sp_delete_dish");
       if (delErr.code === "23503") {
         const hideRes = await client.query(
-          "UPDATE dishes SET is_available = FALSE WHERE id = $1 RETURNING id, name, image_url",
-          [dishId],
+            "UPDATE dishes SET is_available = FALSE WHERE id = $1 RETURNING id, name, image_url",
+            [dishId],
         );
         deletedRow = hideRes.rows[0] || null;
       } else {
@@ -657,14 +657,36 @@ app.delete("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
+// ==========================================
+// AUTORYZACJA UŻYTKOWNIKÓW (users)
+// ==========================================
+
+const PASSWORD_RULES = [
+  { id: "len", label: "minimum 8 znaków", test: (pwd) => pwd.length >= 8 },
+  { id: "upper", label: "przynajmniej jedna wielka litera", test: (pwd) => /[A-ZĄĆĘŁŃÓŚŹŻ]/.test(pwd) },
+  { id: "lower", label: "przynajmniej jedna mała litera", test: (pwd) => /[a-ząćęłńóśźż]/.test(pwd) },
+  { id: "digit", label: "przynajmniej jedna cyfra", test: (pwd) => /\d/.test(pwd) },
+  { id: "special", label: "przynajmniej jeden znak specjalny (!@#$...)", test: (pwd) => /[^A-Za-z0-9ĄĆĘŁŃÓŚŹŻąćęłńóśźż\s]/.test(pwd) },
+];
+
+function validatePasswordStrength(password) {
+  const failedRule = PASSWORD_RULES.find((rule) => !rule.test(String(password || "")));
+  return failedRule ? `Hasło nie spełnia wymagań: ${failedRule.label}.` : null;
+}
+
 // REJESTRACJA NOWEGO UŻYTKOWNIKA
 app.post("/api/auth/register", async (req, res) => {
   const { name, email, phone, password } = req.body;
 
-  if (!name?.trim() || !email?.trim() || !password || password.length < 6) {
+  if (!name?.trim() || !email?.trim() || !password) {
     return res.status(400).json({
-      error: "Podaj imię, poprawny e-mail oraz hasło (minimum 6 znaków).",
+      error: "Podaj imię, poprawny e-mail oraz hasło.",
     });
+  }
+
+  const passwordError = validatePasswordStrength(password);
+  if (passwordError) {
+    return res.status(400).json({ error: passwordError });
   }
 
   try {
@@ -754,7 +776,7 @@ app.post("/api/auth/login", async (req, res) => {
   }
 });
 
-// POST /api/auth/reset-password - uproszczona zmiana hasła po adresie e-mail
+// POST /api/auth/reset-password - zmiana hasła po adresie e-mail z walidacją siły i blokadą powtórzenia obecnego hasła
 app.post("/api/auth/reset-password", async (req, res) => {
   try {
     const email = String(req.body.email || "").trim().toLowerCase();
@@ -766,14 +788,13 @@ app.post("/api/auth/reset-password", async (req, res) => {
           .json({ error: "Podaj adres e-mail oraz nowe hasło." });
     }
 
-    if (newPassword.length < 6) {
-      return res
-          .status(400)
-          .json({ error: "Nowe hasło musi mieć co najmniej 6 znaków." });
+    const passwordError = validatePasswordStrength(newPassword);
+    if (passwordError) {
+      return res.status(400).json({ error: passwordError });
     }
 
     const userCheck = await pool.query(
-        "SELECT id FROM users WHERE LOWER(email) = $1",
+        "SELECT id, password_hash FROM users WHERE LOWER(email) = $1",
         [email]
     );
 
@@ -783,11 +804,23 @@ app.post("/api/auth/reset-password", async (req, res) => {
           .json({ error: "Nie znaleziono konta powiązanego z tym adresem e-mail." });
     }
 
+    const user = userCheck.rows[0];
+
+    if (user.password_hash) {
+      const isSamePassword = await bcrypt.compare(newPassword, user.password_hash);
+      if (isSamePassword) {
+        return res.status(400).json({
+          code: "SAME_PASSWORD",
+          error: "Podane nowe hasło jest takie samo jak obecne hasło w bazie. Wpisz inne hasło.",
+        });
+      }
+    }
+
     const hashedPassword = await bcrypt.hash(newPassword, 10);
 
     await pool.query(
         "UPDATE users SET password_hash = $1 WHERE id = $2",
-        [hashedPassword, userCheck.rows[0].id]
+        [hashedPassword, user.id]
     );
 
     res.json({ message: "Hasło zostało pomyślnie zmienione. Możesz się teraz zalogować." });
@@ -884,8 +917,8 @@ app.get("/api/dishes/ranking", async (req, res) => {
         COUNT(r.id)::int AS reviews_count,
         COALESCE(ROUND(AVG(r.rating)::numeric, 1), 0)::float AS average_rating
       FROM dishes d
-      JOIN categories c ON d.category_id = c.id
-      LEFT JOIN dish_reviews r ON r.dish_id = d.id
+             JOIN categories c ON d.category_id = c.id
+             LEFT JOIN dish_reviews r ON r.dish_id = d.id
       WHERE d.is_available = TRUE
       GROUP BY d.id, c.name
       ORDER BY
@@ -1038,14 +1071,14 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
   }
 
   const totalPortions = items.reduce(
-    (sum, item) => sum + (Number(item.quantity) || 1),
-    0
+      (sum, item) => sum + (Number(item.quantity) || 1),
+      0
   );
 
   if (totalPortions > 100) {
     return res.status(400).json({
       error:
-        "Zamówienia powyżej 100 porcji realizujemy wyłącznie po kontakcie telefonicznym z restauracją.",
+          "Zamówienia powyżej 100 porcji realizujemy wyłącznie po kontakcie telefonicznym z restauracją.",
     });
   }
 
@@ -1055,22 +1088,22 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
   if (isCatering && !req.user) {
     return res.status(401).json({
       error:
-        "Zamówienia kateringowe (od 16 porcji) są dostępne wyłącznie dla zalogowanych klientów. Zaloguj się lub załóż konto.",
+          "Zamówienia kateringowe (od 16 porcji) są dostępne wyłącznie dla zalogowanych klientów. Zaloguj się lub załóż konto.",
     });
   }
 
   if (!customerName || !customerPhone || !scheduledDate || !scheduledTime) {
     return res
-      .status(400)
-      .json({ error: "Uzupełnij imię, telefon, datę oraz godzinę." });
+        .status(400)
+        .json({ error: "Uzupełnij imię, telefon, datę oraz godzinę." });
   }
   if (
-    deliveryType === "delivery" &&
-    (!deliveryStreet?.trim() || !deliveryCity?.trim())
+      deliveryType === "delivery" &&
+      (!deliveryStreet?.trim() || !deliveryCity?.trim())
   ) {
     return res
-      .status(400)
-      .json({ error: "Podaj pełny adres dostawy (ulica i miasto)." });
+        .status(400)
+        .json({ error: "Podaj pełny adres dostawy (ulica i miasto)." });
   }
 
   // 2. Dynamiczna walidacja czasu wyprzedzenia (skalowana do liczby porcji)
@@ -1083,13 +1116,13 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
   const [hours, minutes] = String(scheduledTime).split(":").map(Number);
   const targetDateTime = new Date(year, month - 1, day, hours, minutes, 0);
   const minPreparationTime = new Date(
-    Date.now() + requiredPrepMinutes * 60 * 1000
+      Date.now() + requiredPrepMinutes * 60 * 1000
   );
 
   if (targetDateTime < minPreparationTime) {
     return res.status(400).json({
       error: `Dla ${totalPortions} porcji wymagamy minimum ${formatPrepTimeLabel(
-        requiredPrepMinutes
+          requiredPrepMinutes
       )} wyprzedzenia. Wybierz późniejszy termin.`,
     });
   }
@@ -1101,7 +1134,7 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
     if (!openingHours) {
       return res.status(400).json({
         error:
-          "W wybranym dniu restauracja jest zamknięta. Wybierz inny termin.",
+            "W wybranym dniu restauracja jest zamknięta. Wybierz inny termin.",
       });
     }
 
@@ -1111,8 +1144,8 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
 
     if (requestedMinutes < openMinutes || requestedMinutes > closeMinutes) {
       const lastOrderHour = `${String(Math.floor(closeMinutes / 60)).padStart(
-        2,
-        "0"
+          2,
+          "0"
       )}:${String(closeMinutes % 60).padStart(2, "0")}`;
       return res.status(400).json({
         error: `W wybranym dniu zamówienia realizujemy w godzinach ${openingHours.open}–${lastOrderHour}.`,
@@ -1132,7 +1165,7 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
 
     const itemsSubtotal = items.reduce((sum, item) => {
       const unitPrice = parseSafeNumber(
-        item.price ??
+          item.price ??
           item.unit_price ??
           item.total_price / (item.quantity || 1)
       );
@@ -1141,9 +1174,9 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
     }, 0);
 
     const deliveryFee =
-      deliveryType === "delivery" && !isCatering && itemsSubtotal < 150
-        ? 15.0
-        : 0.0;
+        deliveryType === "delivery" && !isCatering && itemsSubtotal < 150
+            ? 15.0
+            : 0.0;
     const finalTotalPrice = Number((itemsSubtotal + deliveryFee).toFixed(2));
 
     // 5. Zapis w transakcji SQL
@@ -1159,7 +1192,7 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
           scheduled_date, scheduled_time, user_id, is_catering, company_nip
         )
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-        RETURNING id;
+          RETURNING id;
       `;
 
       const orderValues = [
@@ -1172,8 +1205,8 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
         deliveryType === "delivery" ? deliveryStreet.trim() : null,
         deliveryType === "delivery" ? deliveryCity.trim() : null,
         deliveryType === "delivery" && deliveryNotes
-          ? deliveryNotes.trim()
-          : null,
+            ? deliveryNotes.trim()
+            : null,
         scheduledDate,
         scheduledTime,
         req.user ? req.user.id : null,
@@ -1223,8 +1256,8 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
           });
         } catch (emailErr) {
           console.error(
-            "Błąd podczas wysyłania e-maila z zamówieniem:",
-            emailErr.message
+              "Błąd podczas wysyłania e-maila z zamówieniem:",
+              emailErr.message
           );
         }
       }
@@ -1232,8 +1265,8 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
       res.status(201).json({
         success: true,
         message: isCatering
-          ? "Zamówienie kateringowe zostało pomyślnie przyjęte!"
-          : "Zamówienie zostało pomyślnie zapisane!",
+            ? "Zamówienie kateringowe zostało pomyślnie przyjęte!"
+            : "Zamówienie zostało pomyślnie zapisane!",
         orderId,
         finalTotal: finalTotalPrice,
         isCatering,
@@ -1247,8 +1280,8 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
   } catch (err) {
     console.error("Błąd podczas zapisywania zamówienia:", err.message);
     res
-      .status(500)
-      .json({ error: "Wystąpił błąd serwera podczas składania zamówienia." });
+        .status(500)
+        .json({ error: "Wystąpił błąd serwera podczas składania zamówienia." });
   }
 });
 
@@ -1256,24 +1289,24 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
 app.get("/api/orders/my", requireAuth, async (req, res) => {
   try {
     const ordersRes = await pool.query(
-      `SELECT
-         id,
-         total_price,
-         delivery_fee,
-         delivery_type,
-         delivery_street,
-         delivery_city,
-         delivery_notes,
-         TO_CHAR(scheduled_date, 'YYYY-MM-DD') AS scheduled_date,
-         TO_CHAR(scheduled_time, 'HH24:MI') AS scheduled_time,
-         status,
-         is_catering,
-         company_nip,
-         created_at
-       FROM orders
-       WHERE user_id = $1
-       ORDER BY scheduled_date DESC, scheduled_time DESC, id DESC;`,
-      [req.user.id]
+        `SELECT
+           id,
+           total_price,
+           delivery_fee,
+           delivery_type,
+           delivery_street,
+           delivery_city,
+           delivery_notes,
+           TO_CHAR(scheduled_date, 'YYYY-MM-DD') AS scheduled_date,
+           TO_CHAR(scheduled_time, 'HH24:MI') AS scheduled_time,
+           status,
+           is_catering,
+           company_nip,
+           created_at
+         FROM orders
+         WHERE user_id = $1
+         ORDER BY scheduled_date DESC, scheduled_time DESC, id DESC;`,
+        [req.user.id]
     );
 
     const orders = ordersRes.rows;
@@ -1283,11 +1316,11 @@ app.get("/api/orders/my", requireAuth, async (req, res) => {
 
     const orderIds = orders.map((o) => o.id);
     const itemsRes = await pool.query(
-      `SELECT id, order_id, dish_id, dish_name, quantity, price, special_notes
-       FROM order_items
-       WHERE order_id = ANY($1::int[])
-       ORDER BY id ASC;`,
-      [orderIds]
+        `SELECT id, order_id, dish_id, dish_name, quantity, price, special_notes
+         FROM order_items
+         WHERE order_id = ANY($1::int[])
+         ORDER BY id ASC;`,
+        [orderIds]
     );
 
     const itemsByOrder = new Map();
@@ -1301,8 +1334,8 @@ app.get("/api/orders/my", requireAuth, async (req, res) => {
     const enrichedOrders = orders.map((order) => {
       const orderItems = itemsByOrder.get(order.id) || [];
       const totalPortions = orderItems.reduce(
-        (sum, it) => sum + (Number(it.quantity) || 1),
-        0
+          (sum, it) => sum + (Number(it.quantity) || 1),
+          0
       );
       const requiredCancelMinutes = getRequiredPrepMinutes(totalPortions);
 
@@ -1310,11 +1343,11 @@ app.get("/api/orders/my", requireAuth, async (req, res) => {
       const [hours, minutes] = String(order.scheduled_time).split(":").map(Number);
       const targetDateTime = new Date(year, month - 1, day, hours, minutes, 0);
       const cancelDeadline = new Date(
-        targetDateTime.getTime() - requiredCancelMinutes * 60 * 1000
+          targetDateTime.getTime() - requiredCancelMinutes * 60 * 1000
       );
 
       const isActiveStatus = ["pending", "confirmed"].includes(
-        String(order.status || "pending").toLowerCase()
+          String(order.status || "pending").toLowerCase()
       );
       const canCancel = isActiveStatus && new Date() <= cancelDeadline;
 
@@ -1332,8 +1365,8 @@ app.get("/api/orders/my", requireAuth, async (req, res) => {
   } catch (err) {
     console.error("Błąd podczas pobierania zamówień użytkownika:", err.message);
     res
-      .status(500)
-      .json({ error: "Błąd serwera podczas pobierania Twoich zamówień." });
+        .status(500)
+        .json({ error: "Błąd serwera podczas pobierania Twoich zamówień." });
   }
 });
 
@@ -1346,15 +1379,15 @@ app.patch("/api/orders/:id/cancel", requireAuth, async (req, res) => {
 
   try {
     const orderRes = await pool.query(
-      `SELECT
-         id,
-         user_id,
-         status,
-         TO_CHAR(scheduled_date, 'YYYY-MM-DD') AS scheduled_date,
-         TO_CHAR(scheduled_time, 'HH24:MI') AS scheduled_time
-       FROM orders
-       WHERE id = $1;`,
-      [orderId]
+        `SELECT
+           id,
+           user_id,
+           status,
+           TO_CHAR(scheduled_date, 'YYYY-MM-DD') AS scheduled_date,
+           TO_CHAR(scheduled_time, 'HH24:MI') AS scheduled_time
+         FROM orders
+         WHERE id = $1;`,
+        [orderId]
     );
 
     const order = orderRes.rows.at(0);
@@ -1364,15 +1397,15 @@ app.patch("/api/orders/:id/cancel", requireAuth, async (req, res) => {
 
     if (Number(order.user_id) !== Number(req.user.id)) {
       return res
-        .status(403)
-        .json({ error: "Nie masz uprawnień do anulowania tego zamówienia." });
+          .status(403)
+          .json({ error: "Nie masz uprawnień do anulowania tego zamówienia." });
     }
 
     const currentStatus = String(order.status || "pending").toLowerCase();
     if (currentStatus === "cancelled") {
       return res
-        .status(400)
-        .json({ error: "To zamówienie zostało już wcześniej anulowane." });
+          .status(400)
+          .json({ error: "To zamówienie zostało już wcześniej anulowane." });
     }
     if (!["pending", "confirmed"].includes(currentStatus)) {
       return res.status(400).json({
@@ -1381,12 +1414,12 @@ app.patch("/api/orders/:id/cancel", requireAuth, async (req, res) => {
     }
 
     const itemsRes = await pool.query(
-      "SELECT quantity FROM order_items WHERE order_id = $1;",
-      [orderId]
+        "SELECT quantity FROM order_items WHERE order_id = $1;",
+        [orderId]
     );
     const totalPortions = itemsRes.rows.reduce(
-      (sum, it) => sum + (Number(it.quantity) || 1),
-      0
+        (sum, it) => sum + (Number(it.quantity) || 1),
+        0
     );
     const requiredCancelMinutes = getRequiredPrepMinutes(totalPortions);
 
@@ -1394,13 +1427,13 @@ app.patch("/api/orders/:id/cancel", requireAuth, async (req, res) => {
     const [hours, minutes] = String(order.scheduled_time).split(":").map(Number);
     const targetDateTime = new Date(year, month - 1, day, hours, minutes, 0);
     const cancelDeadline = new Date(
-      targetDateTime.getTime() - requiredCancelMinutes * 60 * 1000
+        targetDateTime.getTime() - requiredCancelMinutes * 60 * 1000
     );
 
     if (new Date() > cancelDeadline) {
       return res.status(400).json({
         error: `Minął czas na bezpłatne odwołanie (wymagane min. ${formatPrepTimeLabel(
-          requiredCancelMinutes
+            requiredCancelMinutes
         )} przed godziną realizacji). Skontaktuj się telefonicznie z restauracją.`,
       });
     }
@@ -1416,8 +1449,8 @@ app.patch("/api/orders/:id/cancel", requireAuth, async (req, res) => {
   } catch (err) {
     console.error("Błąd podczas odwoływania zamówienia:", err.message);
     res
-      .status(500)
-      .json({ error: "Błąd serwera podczas anulowania zamówienia." });
+        .status(500)
+        .json({ error: "Błąd serwera podczas anulowania zamówienia." });
   }
 });
 
@@ -1539,24 +1572,24 @@ async function sendReservationEmail({
 }
 
 async function sendOrderEmail({
-  orderId,
-  customerName,
-  customerEmail,
-  customerPhone,
-  deliveryType,
-  deliveryStreet,
-  deliveryCity,
-  deliveryNotes,
-  deliveryFee,
-  scheduledDate,
-  scheduledTime,
-  items,
-  finalTotalPrice,
-  isCatering = false,
-  companyNip = null,
-}) {
+                                orderId,
+                                customerName,
+                                customerEmail,
+                                customerPhone,
+                                deliveryType,
+                                deliveryStreet,
+                                deliveryCity,
+                                deliveryNotes,
+                                deliveryFee,
+                                scheduledDate,
+                                scheduledTime,
+                                items,
+                                finalTotalPrice,
+                                isCatering = false,
+                                companyNip = null,
+                              }) {
   const configResult = await pool.query(
-    "SELECT email_user, email_pass, email_from FROM email_config LIMIT 1"
+      "SELECT email_user, email_pass, email_from FROM email_config LIMIT 1"
   );
   const config = configResult.rows.at(0);
 
@@ -1576,27 +1609,27 @@ async function sendOrderEmail({
   });
 
   const itemsListHtml = items
-    .map(
-      (item) =>
-        `<li><strong>${item.dish_name || item.name}</strong> × ${item.quantity} — ${(
-          Number(item.price) * Number(item.quantity)
-        ).toFixed(2)} zł${
-          item.special_notes || item.notes ? ` <em>(${item.special_notes || item.notes})</em>` : ""
-        }</li>`
-    )
-    .join("");
+      .map(
+          (item) =>
+              `<li><strong>${item.dish_name || item.name}</strong> × ${item.quantity} — ${(
+                  Number(item.price) * Number(item.quantity)
+              ).toFixed(2)} zł${
+                  item.special_notes || item.notes ? ` <em>(${item.special_notes || item.notes})</em>` : ""
+              }</li>`
+      )
+      .join("");
 
   const cateringHtml = isCatering
-    ? `<li><strong>Typ zamówienia:</strong> <span style="color: #6e1e2b; font-weight: bold;">KATERING</span></li>
+      ? `<li><strong>Typ zamówienia:</strong> <span style="color: #6e1e2b; font-weight: bold;">KATERING</span></li>
        ${companyNip ? `<li><strong>Dane do faktury (Firma / NIP):</strong> ${companyNip}</li>` : ""}`
-    : "";
+      : "";
 
   const deliveryDetailsHtml =
-    deliveryType === "delivery"
-      ? `<li><strong>Sposób realizacji:</strong> Dostawa (${deliveryStreet}, ${deliveryCity})</li>
+      deliveryType === "delivery"
+          ? `<li><strong>Sposób realizacji:</strong> Dostawa (${deliveryStreet}, ${deliveryCity})</li>
          ${deliveryNotes ? `<li><strong>Uwagi dla kuriera:</strong> ${deliveryNotes}</li>` : ""}
          <li><strong>Koszt dostawy:</strong> ${deliveryFee === 0 ? "Gratis" : `${deliveryFee.toFixed(2)} zł`}</li>`
-      : `<li><strong>Sposób realizacji:</strong> Odbiór osobisty w restauracji</li>`;
+          : `<li><strong>Sposób realizacji:</strong> Odbiór osobisty w restauracji</li>`;
 
   await transporter.sendMail({
     from: `"Restauracja" <${config.email_from || config.email_user}>`,
