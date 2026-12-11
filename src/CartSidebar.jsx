@@ -255,19 +255,60 @@ export default function CartSidebar() {
 
                             <ul className="cart-sidebar__list">
                                 {safeCartItems.map((item, index) => (
-                                    <li key={`${item.dish_id}-${index}`} className="cart-sidebar__item">
+                                    <li
+                                        key={`${item.is_kids_dish ? 'kids' : 'regular'}-${item.dish_id}-${index}`}
+                                        className="cart-sidebar__item"
+                                    >
                                         <div className="cart-sidebar__item-info">
-                                            <h4>{item.name}</h4>
+                                            <h4>
+                                                {item.name}
+                                                {item.is_kids_dish && (
+                                                    <span
+                                                        style={{
+                                                            display: 'inline-block',
+                                                            marginLeft: '0.45rem',
+                                                            fontSize: '0.66rem',
+                                                            fontWeight: 600,
+                                                            padding: '0.1rem 0.4rem',
+                                                            borderRadius: '4px',
+                                                            background: 'rgba(110, 30, 43, 0.14)',
+                                                            color: 'var(--burgundy)',
+                                                            verticalAlign: 'middle',
+                                                        }}
+                                                    >
+                                                        Menu dziecięce
+                                                    </span>
+                                                )}
+                                            </h4>
                                             <div className="cart-sidebar__qty-selector" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', margin: '0.5rem 0' }}>
-                                                <button type="button" onClick={() => updateQuantity(item.dish_id, item.special_notes, item.quantity - 1)} disabled={isSubmitting}>-</button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => updateQuantity(item.dish_id, item.special_notes, item.quantity - 1, item.is_kids_dish)}
+                                                    disabled={isSubmitting}
+                                                >
+                                                    -
+                                                </button>
                                                 <span>{item.quantity}</span>
-                                                <button type="button" onClick={() => updateQuantity(item.dish_id, item.special_notes, item.quantity + 1)} disabled={isSubmitting}>+</button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => updateQuantity(item.dish_id, item.special_notes, item.quantity + 1, item.is_kids_dish)}
+                                                    disabled={isSubmitting}
+                                                >
+                                                    +
+                                                </button>
                                             </div>
                                             {item.special_notes && <p className="cart-sidebar__item-notes">„{item.special_notes}”</p>}
                                         </div>
                                         <div className="cart-sidebar__item-actions">
                                             <span>{item.total_price.toFixed(2)} zł</span>
-                                            <button type="button" onClick={() => removeFromCart(item.dish_id, item.special_notes)} className="cart-sidebar__delete-btn" disabled={isSubmitting}>🗑️</button>
+                                            <button
+                                                type="button"
+                                                onClick={() => removeFromCart(item.dish_id, item.special_notes, item.is_kids_dish)}
+                                                className="cart-sidebar__delete-btn"
+                                                disabled={isSubmitting}
+                                            >
+                                                🗑️
+                                            </button>
                                         </div>
                                     </li>
                                 ))}

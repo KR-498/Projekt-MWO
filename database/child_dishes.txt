@@ -1,0 +1,57 @@
+-- Kategorie Dań Dziecięcych --
+
+CREATE TABLE IF NOT EXISTS child_dishes_categories (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(50) NOT NULL,
+    display_order INT DEFAULT 0
+);
+
+-- Dania dziecięce (dostępne w menu dziecięcym) --
+
+CREATE TABLE IF NOT EXISTS child_dishes (
+    id SERIAL PRIMARY KEY,
+    category_id INT NOT NULL REFERENCES child_dishes_categories(id) ON DELETE CASCADE,
+    name VARCHAR(100) NOT NULL,
+    description TEXT,
+    price DECIMAL(8, 2) NOT NULL,
+    tag VARCHAR(30) DEFAULT NULL,
+    is_available BOOLEAN DEFAULT TRUE,
+    image_url VARCHAR(255)
+);
+
+-- Wstawianie kategorii dla menu dziecięcego --
+INSERT INTO child_dishes_categories (name, display_order)
+VALUES
+  ('Przystawki', 1),
+  ('Dania Główne', 2),
+  ('Desery', 3),
+  ('Napoje', 4);
+
+-- Wstawianie potraw dziecięcych --
+-- Przystawki --
+
+INSERT INTO child_dishes (category_id, name, description, price, tag, is_available, image_url)
+SELECT id, 'Mini Bruschetta al Pomodoro', 'Delikatna pieczona grzanka z łagodnymi pomidorkami i bazylią w mniejszej porcji.', 18.00, 'DLA DZIECI', TRUE, '/res/child_dishes/mini-bruschetta-al-pomodoro.jpg'
+FROM child_dishes_categories WHERE name = 'Przystawki';
+
+-- Dania Główne --
+
+INSERT INTO child_dishes (category_id, name, description, price, tag, is_available, image_url)
+SELECT id, 'Mini Spaghetti al Pomodoro', 'Łagodny makaron z delikatnym sosem pomidorowym i parmezanem dla najmłodszych.', 24.00, 'HIT', TRUE, '/res/child_dishes/mini-spaghetti-al-pomodoro.jpg'
+FROM child_dishes_categories WHERE name = 'Dania Główne';
+
+INSERT INTO child_dishes (category_id, name, description, price, tag, is_available, image_url)
+SELECT id, 'Filetti di Pollo Croccanti', 'Delikatne kawałki kurczaka podawane z pieczonymi ziemniaczkami i łagodnym dodatkiem.', 26.00, 'DLA DZIECI', TRUE, '/res/child_dishes/filetti-di-pollo-croccanti.jpg'
+FROM child_dishes_categories WHERE name = 'Dania Główne';
+
+-- Desery --
+
+INSERT INTO child_dishes (category_id, name, description, price, tag, is_available, image_url)
+SELECT id, 'Panna Cotta alla Vaniglia', 'Delikatny deser waniliowy z łagodnymi owocami dla dzieci.', 16.00, 'SŁODKIE', TRUE, '/res/child_dishes/panna-cotta-alla-vaniglia.jpg'
+FROM child_dishes_categories WHERE name = 'Desery';
+
+-- Napoje --
+
+INSERT INTO child_dishes (category_id, name, description, price, tag, is_available, image_url)
+SELECT id, 'Limonata Fatta in Casa', 'Orzeźwiający napój z cytryną i świeżą miętą dopasowany dla najmłodszych.', 12.00, NULL, TRUE, '/res/child_dishes/limonata-fatta-in-casa.jpg'
+FROM child_dishes_categories WHERE name = 'Napoje';

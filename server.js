@@ -13,6 +13,12 @@ dotenv.config();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DISHES_UPLOAD_DIR = path.join(__dirname, "public", "res", "dishes");
+const CHILD_DISHES_UPLOAD_DIR = path.join(
+    __dirname,
+    "public",
+    "res",
+    "child_dishes",
+);
 
 const JWT_SECRET = process.env.JWT_SECRET || "domyslny_sekretny_klucz_dev";
 const app = express();
@@ -66,6 +72,51 @@ app.get("/api/categories", async (req, res) => {
   } catch (err) {
     console.error("Błąd podczas pobierania kategorii:", err.message);
     res.status(500).json({ error: "Błąd serwera podczas pobierania kategorii" });
+  }
+});
+
+// Pobieranie kategorii dań dziecięcych z bazy danych
+app.get("/api/child-categories", async (req, res) => {
+  try {
+    const result = await pool.query(
+        "SELECT id, name, display_order FROM child_dishes_categories ORDER BY display_order, id;",
+    );
+    res.json(result.rows);
+  } catch (err) {
+    console.error("Błąd podczas pobierania kategorii dziecięcych:", err.message);
+    res
+        .status(500)
+        .json({ error: "Błąd serwera podczas pobierania kategorii dziecięcych" });
+  }
+});
+
+// Pobieranie dań dziecięcych z tabel child_dishes oraz child_dishes_categories
+app.get("/api/child-dishes", async (req, res) => {
+  try {
+    const query = `
+      SELECT
+        d.id,
+        d.category_id,
+        d.name,
+        d.description,
+        d.price,
+        d.tag,
+        d.is_available,
+        d.image_url,
+        c.name AS category_name,
+        c.display_order
+      FROM child_dishes d
+             JOIN child_dishes_categories c ON d.category_id = c.id
+      WHERE d.is_available = TRUE
+      ORDER BY c.display_order, d.id;
+    `;
+    const result = await pool.query(query);
+    res.json(result.rows);
+  } catch (err) {
+    console.error("Błąd pobierania menu dziecięcego:", err.message);
+    res
+        .status(500)
+        .json({ error: "Błąd serwera podczas pobierania menu dziecięcego" });
   }
 });
 
@@ -271,7 +322,7 @@ app.put("/api/opening-hours", requireAuth, requireAdmin, async (req, res) => {
 });
 
 // ==========================================
-// ZARZĄDZANIE POSIŁKAMI PRZEZ ADMINA (dishes)
+// ZARZĄDZANIE POSIŁKAMI PRZEZ ADMINA (dishes & child_dishes)
 // ==========================================
 
 const IMAGE_MIME_TO_EXT = {
@@ -304,7 +355,7 @@ function slugifyDishName(name) {
   );
 }
 
-async function saveUploadedDishImage(imageData, dishName) {
+async function saveUploadedDishImage(imageData, dishName, isKids = false) {
   const match = imageData.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
   if (!match) {
     const err = new Error("Nieprawidłowy format przesłanego pliku graficznego.");
@@ -327,10 +378,13 @@ async function saveUploadedDishImage(imageData, dishName) {
     throw err;
   }
 
-  await fs.mkdir(DISHES_UPLOAD_DIR, { recursive: true });
+  const targetDir = isKids ? CHILD_DISHES_UPLOAD_DIR : DISHES_UPLOAD_DIR;
+  const publicPrefix = isKids ? "/res/child_dishes" : "/res/dishes";
+
+  await fs.mkdir(targetDir, { recursive: true });
   const fileName = `${slugifyDishName(dishName)}-${Date.now()}${ext}`;
-  await fs.writeFile(path.join(DISHES_UPLOAD_DIR, fileName), buffer);
-  return `/res/dishes/${fileName}`;
+  await fs.writeFile(path.join(targetDir, fileName), buffer);
+  return `${publicPrefix}/${fileName}`;
 }
 
 async function deleteDishImageFileIfUnused(imageUrl, dbQueryable = pool) {
@@ -342,26 +396,47 @@ async function deleteDishImageFileIfUnused(imageUrl, dbQueryable = pool) {
       .replace(/\\/g, "/")
       .replace(/^\/+/, "");
 
-  const match = cleanRel.match(/^res\/dishes\/([^/]+)$/);
+  const match = cleanRel.match(/^res\/(dishes|child_dishes)\/([^/]+)$/);
   if (!match) return;
 
-  const fileName = match[1];
+  const folder = match[1];
+  const fileName = match[2];
   if (!fileName || fileName === "." || fileName === "..") return;
 
-  const uploadsRoot = path.resolve(DISHES_UPLOAD_DIR);
+  const uploadsRoot = path.resolve(
+      folder === "child_dishes" ? CHILD_DISHES_UPLOAD_DIR : DISHES_UPLOAD_DIR,
+  );
   const targetPath = path.resolve(uploadsRoot, fileName);
   if (path.dirname(targetPath) !== uploadsRoot) return;
 
+  const withSlash = `/res/${folder}/${fileName}`;
+  const withoutSlash = `res/${folder}/${fileName}`;
+
   try {
-    const usageRes = await dbQueryable.query(
+    const usageDishes = await dbQueryable.query(
         `SELECT COUNT(*)::int AS cnt
          FROM dishes
          WHERE is_available = TRUE
            AND (image_url = $1 OR image_url = $2)`,
-        [`/res/dishes/${fileName}`, `res/dishes/${fileName}`],
+        [withSlash, withoutSlash],
     );
-    if ((usageRes.rows[0]?.cnt ?? 0) > 0) {
+    if ((usageDishes.rows[0]?.cnt ?? 0) > 0) {
       return;
+    }
+
+    try {
+      const usageChild = await dbQueryable.query(
+          `SELECT COUNT(*)::int AS cnt
+           FROM child_dishes
+           WHERE is_available = TRUE
+             AND (image_url = $1 OR image_url = $2)`,
+          [withSlash, withoutSlash],
+      );
+      if ((usageChild.rows[0]?.cnt ?? 0) > 0) {
+        return;
+      }
+    } catch {
+      // Ignorujemy, jeśli tabela child_dishes jeszcze nie istnieje
     }
 
     await fs.unlink(targetPath);
@@ -426,7 +501,11 @@ app.post("/api/dishes", requireAuth, requireAdmin, async (req, res) => {
       return res.status(404).json({ error: "Wybrana kategoria nie istnieje." });
     }
 
-    const savedImagePath = await saveUploadedDishImage(image_data, trimmedName);
+    const savedImagePath = await saveUploadedDishImage(
+        image_data,
+        trimmedName,
+        false,
+    );
 
     const insertRes = await pool.query(
         `INSERT INTO dishes (category_id, name, description, price, tag, is_available, image_url)
@@ -533,7 +612,11 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
 
     let nextImageUrl = existing.image_url;
     if (image_data && typeof image_data === "string") {
-      nextImageUrl = await saveUploadedDishImage(image_data, trimmedName);
+      nextImageUrl = await saveUploadedDishImage(
+          image_data,
+          trimmedName,
+          false,
+      );
     }
 
     if (!nextImageUrl) {
@@ -592,7 +675,9 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
       return res.status(err.statusCode).json({ error: err.message });
     }
     console.error("Błąd aktualizacji posiłku:", err.message);
-    res.status(500).json({ error: "Błąd serwera podczas zapisywania zmian posiłku." });
+    res
+        .status(500)
+        .json({ error: "Błąd serwera podczas zapisywania zmian posiłku." });
   }
 });
 
@@ -658,19 +743,363 @@ app.delete("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
 });
 
 // ==========================================
+// ZARZĄDZANIE POSIŁKAMI DZIECIĘCYMI PRZEZ ADMINA (child_dishes)
+// ==========================================
+
+app.post("/api/child-dishes", requireAuth, requireAdmin, async (req, res) => {
+  const { category_id, name, description, price, tag, image_data } = req.body;
+
+  const trimmedName = String(name || "").trim();
+  const categoryIdNum = Number(category_id);
+  const rawPriceStr = String(price ?? "").trim();
+  const parsedPrice = Number(rawPriceStr.replace(",", "."));
+
+  if (!trimmedName || trimmedName.length > 100) {
+    return res.status(400).json({
+      error: "Podaj nazwę posiłku (maksymalnie 100 znaków).",
+    });
+  }
+
+  if (!Number.isInteger(categoryIdNum) || categoryIdNum <= 0) {
+    return res.status(400).json({ error: "Wybierz poprawną kategorię dania." });
+  }
+
+  if (!/^\d+[.,]\d{2}$/.test(rawPriceStr)) {
+    return res.status(400).json({
+      error: "Cena musi mieć dokładnie 2 cyfry po przecinku (np. 24,00).",
+    });
+  }
+
+  if (!Number.isFinite(parsedPrice) || parsedPrice <= 0 || parsedPrice > 999999.99) {
+    return res.status(400).json({ error: "Podaj poprawną cenę większą od 0." });
+  }
+
+  const cleanDesc = description ? String(description).trim() : "";
+  const cleanTag = tag ? String(tag).trim().slice(0, 30) : null;
+
+  if (!cleanDesc) {
+    return res.status(400).json({ error: "Podaj opis posiłku." });
+  }
+
+  if (!image_data || typeof image_data !== "string") {
+    return res
+        .status(400)
+        .json({ error: "Wybierz zdjęcie posiłku z komputera." });
+  }
+
+  try {
+    const catCheck = await pool.query(
+        "SELECT id, name, display_order FROM child_dishes_categories WHERE id = $1",
+        [categoryIdNum],
+    );
+    if (catCheck.rows.length === 0) {
+      return res.status(404).json({ error: "Wybrana kategoria nie istnieje." });
+    }
+
+    const savedImagePath = await saveUploadedDishImage(
+        image_data,
+        trimmedName,
+        true,
+    );
+
+    const insertRes = await pool.query(
+        `INSERT INTO child_dishes (category_id, name, description, price, tag, is_available, image_url)
+         VALUES ($1, $2, $3, $4, $5, TRUE, $6)
+           RETURNING id, category_id, name, description, price, tag, is_available, image_url;`,
+        [
+          categoryIdNum,
+          trimmedName,
+          cleanDesc,
+          parsedPrice.toFixed(2),
+          cleanTag,
+          savedImagePath,
+        ],
+    );
+
+    const createdDish = {
+      ...insertRes.rows[0],
+      category_name: catCheck.rows[0].name,
+      display_order: catCheck.rows[0].display_order,
+    };
+
+    res.status(201).json({
+      success: true,
+      message: `Dodano posiłek dziecięcy „${trimmedName}”.`,
+      dish: createdDish,
+    });
+  } catch (err) {
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({ error: err.message });
+    }
+    console.error("Błąd dodawania posiłku dziecięcego:", err.message);
+    res
+        .status(500)
+        .json({ error: "Błąd serwera podczas dodawania posiłku dziecięcego." });
+  }
+});
+
+app.patch(
+    "/api/child-dishes/:id",
+    requireAuth,
+    requireAdmin,
+    async (req, res) => {
+      const dishId = Number(req.params.id);
+      if (!Number.isInteger(dishId) || dishId <= 0) {
+        return res.status(400).json({ error: "Nieprawidłowe ID posiłku." });
+      }
+
+      try {
+        const existingRes = await pool.query(
+            "SELECT id, category_id, name, description, price, tag, is_available, image_url FROM child_dishes WHERE id = $1",
+            [dishId],
+        );
+        if (existingRes.rows.length === 0) {
+          return res
+              .status(404)
+              .json({ error: "Nie znaleziono takiego posiłku." });
+        }
+        const existing = existingRes.rows[0];
+
+        const { category_id, name, description, price, tag, image_data } =
+            req.body;
+
+        const trimmedName =
+            name !== undefined
+                ? String(name || "").trim()
+                : String(existing.name || "").trim();
+        if (!trimmedName || trimmedName.length > 100) {
+          return res.status(400).json({
+            error: "Podaj nazwę posiłku (maksymalnie 100 znaków).",
+          });
+        }
+
+        const categoryIdNum =
+            category_id !== undefined
+                ? Number(category_id)
+                : Number(existing.category_id);
+        if (!Number.isInteger(categoryIdNum) || categoryIdNum <= 0) {
+          return res
+              .status(400)
+              .json({ error: "Wybierz poprawną kategorię dania." });
+        }
+
+        const rawPriceStr =
+            price !== undefined
+                ? String(price ?? "").trim()
+                : Number(existing.price).toFixed(2);
+        if (!/^\d+[.,]\d{2}$/.test(rawPriceStr)) {
+          return res.status(400).json({
+            error: "Cena musi mieć dokładnie 2 cyfry po przecinku (np. 24,00).",
+          });
+        }
+
+        const parsedPrice = Number(rawPriceStr.replace(",", "."));
+        if (
+            !Number.isFinite(parsedPrice) ||
+            parsedPrice <= 0 ||
+            parsedPrice > 999999.99
+        ) {
+          return res
+              .status(400)
+              .json({ error: "Podaj poprawną cenę większą od 0." });
+        }
+
+        const cleanDesc =
+            description !== undefined
+                ? String(description || "").trim()
+                : String(existing.description || "").trim();
+        if (!cleanDesc) {
+          return res.status(400).json({ error: "Podaj opis posiłku." });
+        }
+
+        const cleanTag =
+            tag !== undefined
+                ? String(tag || "").trim().slice(0, 30) || null
+                : existing.tag;
+
+        const catCheck = await pool.query(
+            "SELECT id, name, display_order FROM child_dishes_categories WHERE id = $1",
+            [categoryIdNum],
+        );
+        if (catCheck.rows.length === 0) {
+          return res
+              .status(404)
+              .json({ error: "Wybrana kategoria nie istnieje." });
+        }
+
+        let nextImageUrl = existing.image_url;
+        if (image_data && typeof image_data === "string") {
+          nextImageUrl = await saveUploadedDishImage(
+              image_data,
+              trimmedName,
+              true,
+          );
+        }
+
+        if (!nextImageUrl) {
+          return res
+              .status(400)
+              .json({ error: "Wybierz zdjęcie posiłku z komputera." });
+        }
+
+        const updateRes = await pool.query(
+            `UPDATE child_dishes
+             SET category_id = $1,
+                 name = $2,
+                 description = $3,
+                 price = $4,
+                 tag = $5,
+                 image_url = $6
+             WHERE id = $7
+               RETURNING id, category_id, name, description, price, tag, is_available, image_url;`,
+            [
+              categoryIdNum,
+              trimmedName,
+              cleanDesc,
+              parsedPrice.toFixed(2),
+              cleanTag,
+              nextImageUrl,
+              dishId,
+            ],
+        );
+
+        if (trimmedName !== existing.name) {
+          try {
+            await pool.query(
+                "UPDATE dish_reviews SET dish_name = $1 WHERE dish_id = $2",
+                [trimmedName, -Math.abs(dishId)],
+            );
+          } catch {
+            // Ignorujemy jeśli tabela opinii nie wymaga aktualizacji
+          }
+        }
+
+        if (nextImageUrl !== existing.image_url) {
+          await deleteDishImageFileIfUnused(existing.image_url, pool);
+        }
+
+        const updatedDish = {
+          ...updateRes.rows[0],
+          category_name: catCheck.rows[0].name,
+          display_order: catCheck.rows[0].display_order,
+        };
+
+        res.json({
+          success: true,
+          message: `Zaktualizowano posiłek dziecięcy „${updatedDish.name}”.`,
+          dish: updatedDish,
+        });
+      } catch (err) {
+        if (err.statusCode) {
+          return res.status(err.statusCode).json({ error: err.message });
+        }
+        console.error("Błąd aktualizacji posiłku dziecięcego:", err.message);
+        res
+            .status(500)
+            .json({ error: "Błąd serwera podczas zapisywania zmian posiłku." });
+      }
+    },
+);
+
+app.delete(
+    "/api/child-dishes/:id",
+    requireAuth,
+    requireAdmin,
+    async (req, res) => {
+      const dishId = Number(req.params.id);
+      if (!Number.isInteger(dishId) || dishId <= 0) {
+        return res.status(400).json({ error: "Nieprawidłowe ID posiłku." });
+      }
+
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+
+        await client.query("SAVEPOINT sp_reviews");
+        try {
+          await client.query("DELETE FROM dish_reviews WHERE dish_id = $1", [
+            -Math.abs(dishId),
+          ]);
+        } catch {
+          await client.query("ROLLBACK TO SAVEPOINT sp_reviews");
+        }
+
+        let deletedRow = null;
+        await client.query("SAVEPOINT sp_delete_child_dish");
+        try {
+          const delRes = await client.query(
+              "DELETE FROM child_dishes WHERE id = $1 RETURNING id, name, image_url",
+              [dishId],
+          );
+          deletedRow = delRes.rows[0] || null;
+        } catch (delErr) {
+          await client.query("ROLLBACK TO SAVEPOINT sp_delete_child_dish");
+          if (delErr.code === "23503") {
+            const hideRes = await client.query(
+                "UPDATE child_dishes SET is_available = FALSE WHERE id = $1 RETURNING id, name, image_url",
+                [dishId],
+            );
+            deletedRow = hideRes.rows[0] || null;
+          } else {
+            throw delErr;
+          }
+        }
+
+        if (!deletedRow) {
+          await client.query("ROLLBACK");
+          return res
+              .status(404)
+              .json({ error: "Nie znaleziono takiego posiłku." });
+        }
+
+        await client.query("COMMIT");
+        await deleteDishImageFileIfUnused(deletedRow.image_url, client);
+
+        res.json({
+          success: true,
+          message: `Usunięto posiłek dziecięcy „${deletedRow.name}”.`,
+          deletedId: deletedRow.id,
+        });
+      } catch (err) {
+        await client.query("ROLLBACK");
+        console.error("Błąd usuwania posiłku dziecięcego:", err.message);
+        res
+            .status(500)
+            .json({ error: "Błąd serwera podczas usuwania posiłku dziecięcego." });
+      } finally {
+        client.release();
+      }
+    },
+);
+
+// ==========================================
 // AUTORYZACJA UŻYTKOWNIKÓW (users)
 // ==========================================
 
 const PASSWORD_RULES = [
   { id: "len", label: "minimum 8 znaków", test: (pwd) => pwd.length >= 8 },
-  { id: "upper", label: "przynajmniej jedna wielka litera", test: (pwd) => /[A-ZĄĆĘŁŃÓŚŹŻ]/.test(pwd) },
-  { id: "lower", label: "przynajmniej jedna mała litera", test: (pwd) => /[a-ząćęłńóśźż]/.test(pwd) },
+  {
+    id: "upper",
+    label: "przynajmniej jedna wielka litera",
+    test: (pwd) => /[A-ZĄĆĘŁŃÓŚŹŻ]/.test(pwd),
+  },
+  {
+    id: "lower",
+    label: "przynajmniej jedna mała litera",
+    test: (pwd) => /[a-ząćęłńóśźż]/.test(pwd),
+  },
   { id: "digit", label: "przynajmniej jedna cyfra", test: (pwd) => /\d/.test(pwd) },
-  { id: "special", label: "przynajmniej jeden znak specjalny (!@#$...)", test: (pwd) => /[^A-Za-z0-9ĄĆĘŁŃÓŚŹŻąćęłńóśźż\s]/.test(pwd) },
+  {
+    id: "special",
+    label: "przynajmniej jeden znak specjalny (!@#$...)",
+    test: (pwd) => /[^A-Za-z0-9ĄĆĘŁŃÓŚŹŻąćęłńóśźż\s]/.test(pwd),
+  },
 ];
 
 function validatePasswordStrength(password) {
-  const failedRule = PASSWORD_RULES.find((rule) => !rule.test(String(password || "")));
+  const failedRule = PASSWORD_RULES.find(
+      (rule) => !rule.test(String(password || "")),
+  );
   return failedRule ? `Hasło nie spełnia wymagań: ${failedRule.label}.` : null;
 }
 
@@ -779,7 +1208,9 @@ app.post("/api/auth/login", async (req, res) => {
 // POST /api/auth/reset-password - zmiana hasła po adresie e-mail z walidacją siły i blokadą powtórzenia obecnego hasła
 app.post("/api/auth/reset-password", async (req, res) => {
   try {
-    const email = String(req.body.email || "").trim().toLowerCase();
+    const email = String(req.body.email || "")
+        .trim()
+        .toLowerCase();
     const newPassword = String(req.body.newPassword || "");
 
     if (!email || !newPassword) {
@@ -795,35 +1226,41 @@ app.post("/api/auth/reset-password", async (req, res) => {
 
     const userCheck = await pool.query(
         "SELECT id, password_hash FROM users WHERE LOWER(email) = $1",
-        [email]
+        [email],
     );
 
     if (userCheck.rows.length === 0) {
-      return res
-          .status(400)
-          .json({ error: "Nie znaleziono konta powiązanego z tym adresem e-mail." });
+      return res.status(400).json({
+        error: "Nie znaleziono konta powiązanego z tym adresem e-mail.",
+      });
     }
 
     const user = userCheck.rows[0];
 
     if (user.password_hash) {
-      const isSamePassword = await bcrypt.compare(newPassword, user.password_hash);
+      const isSamePassword = await bcrypt.compare(
+          newPassword,
+          user.password_hash,
+      );
       if (isSamePassword) {
         return res.status(400).json({
           code: "SAME_PASSWORD",
-          error: "Podane nowe hasło jest takie samo jak obecne hasło w bazie. Wpisz inne hasło.",
+          error:
+              "Podane nowe hasło jest takie samo jak obecne hasło w bazie. Wpisz inne hasło.",
         });
       }
     }
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);
 
-    await pool.query(
-        "UPDATE users SET password_hash = $1 WHERE id = $2",
-        [hashedPassword, user.id]
-    );
+    await pool.query("UPDATE users SET password_hash = $1 WHERE id = $2", [
+      hashedPassword,
+      user.id,
+    ]);
 
-    res.json({ message: "Hasło zostało pomyślnie zmienione. Możesz się teraz zalogować." });
+    res.json({
+      message: "Hasło zostało pomyślnie zmienione. Możesz się teraz zalogować.",
+    });
   } catch (err) {
     console.error("Błąd podczas zmiany hasła:", err.message);
     res.status(500).json({ error: "Błąd serwera podczas zmiany hasła." });
@@ -850,10 +1287,10 @@ app.get("/api/auth/me", requireAuth, async (req, res) => {
 // OCENY I OPINIE POSIŁKÓW (dish_reviews)
 // ==========================================
 
-// Pobieranie ocen oraz średniej dla konkretnego dania
+// Pobieranie ocen oraz średniej dla konkretnego dania (dodatnie ID = dishes, ujemne ID = child_dishes)
 app.get("/api/dishes/:dishId/reviews", async (req, res) => {
   const dishId = Number(req.params.dishId);
-  if (!Number.isInteger(dishId) || dishId <= 0) {
+  if (!Number.isInteger(dishId) || dishId === 0) {
     return res.status(400).json({ error: "Nieprawidłowe ID dania." });
   }
 
@@ -902,30 +1339,54 @@ app.get("/api/reviews", async (req, res) => {
   }
 });
 
-// Ranking potraw na podstawie ocen użytkowników
+// Ranking potraw na podstawie ocen użytkowników (obejmuje dishes oraz child_dishes)
 app.get("/api/dishes/ranking", async (req, res) => {
   try {
     const result = await pool.query(`
-      SELECT
-        d.id,
-        d.name,
-        d.description,
-        d.price,
-        d.tag,
-        d.image_url,
-        c.name AS category_name,
-        COUNT(r.id)::int AS reviews_count,
-        COALESCE(ROUND(AVG(r.rating)::numeric, 1), 0)::float AS average_rating
-      FROM dishes d
-             JOIN categories c ON d.category_id = c.id
-             LEFT JOIN dish_reviews r ON r.dish_id = d.id
-      WHERE d.is_available = TRUE
-      GROUP BY d.id, c.name
+      SELECT *
+      FROM (
+             SELECT
+               d.id AS id,
+               FALSE AS is_kids_dish,
+               d.name,
+               d.description,
+               d.price,
+               d.tag,
+               d.image_url,
+               c.name AS category_name,
+               COUNT(r.id)::int AS reviews_count,
+               COALESCE(ROUND(AVG(r.rating)::numeric, 1), 0)::float AS average_rating
+             FROM dishes d
+                    JOIN categories c ON d.category_id = c.id
+                    LEFT JOIN dish_reviews r ON r.dish_id = d.id
+             WHERE d.is_available = TRUE
+             GROUP BY d.id, d.name, d.description, d.price, d.tag, d.image_url, c.name
+
+             UNION ALL
+
+             SELECT
+               (-d.id)::int AS id,
+               TRUE AS is_kids_dish,
+               d.name,
+               d.description,
+               d.price,
+               d.tag,
+               d.image_url,
+               c.name AS category_name,
+               COUNT(r.id)::int AS reviews_count,
+               COALESCE(ROUND(AVG(r.rating)::numeric, 1), 0)::float AS average_rating
+             FROM child_dishes d
+                    JOIN child_dishes_categories c ON d.category_id = c.id
+                    LEFT JOIN dish_reviews r ON r.dish_id = -d.id
+             WHERE d.is_available = TRUE
+             GROUP BY d.id, d.name, d.description, d.price, d.tag, d.image_url, c.name
+           ) combined_ranking
       ORDER BY
-        CASE WHEN COUNT(r.id) > 0 THEN 0 ELSE 1 END,
+        CASE WHEN reviews_count > 0 THEN 0 ELSE 1 END,
         average_rating DESC,
         reviews_count DESC,
-        d.id ASC;
+        ABS(id) ASC,
+        is_kids_dish ASC;
     `);
     res.json(result.rows);
   } catch (err) {
@@ -934,13 +1395,13 @@ app.get("/api/dishes/ranking", async (req, res) => {
   }
 });
 
-// Dodawanie oceny do konkretnego dania (tylko dla zalogowanego użytkownika, max 1 ocena na danie)
+// Dodawanie oceny do konkretnego dania (dodatnie dishId -> dishes, ujemne dishId -> child_dishes)
 app.post("/api/dishes/:dishId/reviews", requireAuth, async (req, res) => {
   const dishId = Number(req.params.dishId);
   const rating = Number(req.body.rating);
   const comment = req.body.comment ? String(req.body.comment).trim() : null;
 
-  if (!Number.isInteger(dishId) || dishId <= 0) {
+  if (!Number.isInteger(dishId) || dishId === 0) {
     return res.status(400).json({ error: "Nieprawidłowe ID dania." });
   }
 
@@ -951,10 +1412,18 @@ app.post("/api/dishes/:dishId/reviews", requireAuth, async (req, res) => {
   }
 
   try {
-    const dishResult = await pool.query(
-        "SELECT id, name FROM dishes WHERE id = $1",
-        [dishId],
-    );
+    const isKidsDish = dishId < 0;
+    const rawDishId = Math.abs(dishId);
+
+    const dishResult = isKidsDish
+        ? await pool.query(
+            "SELECT id, name FROM child_dishes WHERE id = $1 AND is_available = TRUE",
+            [rawDishId],
+        )
+        : await pool.query("SELECT id, name FROM dishes WHERE id = $1", [
+          rawDishId,
+        ]);
+
     const dish = dishResult.rows.at(0);
     if (!dish) {
       return res.status(404).json({ error: "Wybrane danie nie istnieje." });
@@ -972,7 +1441,7 @@ app.post("/api/dishes/:dishId/reviews", requireAuth, async (req, res) => {
     // Sprawdzenie, czy użytkownik już ocenił to konkretne danie
     const existingReview = await pool.query(
         "SELECT id FROM dish_reviews WHERE dish_id = $1 AND user_id = $2 LIMIT 1",
-        [dish.id, user.id],
+        [dishId, user.id],
     );
     if (existingReview.rows.length > 0) {
       return res.status(409).json({
@@ -984,7 +1453,7 @@ app.post("/api/dishes/:dishId/reviews", requireAuth, async (req, res) => {
         `INSERT INTO dish_reviews (dish_id, dish_name, user_id, user_name, user_email, rating, comment)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
            RETURNING id, dish_id, dish_name, user_id, user_name, user_email, rating, comment, created_at;`,
-        [dish.id, dish.name, user.id, user.name, user.email, rating, comment || null],
+        [dishId, dish.name, user.id, user.name, user.email, rating, comment || null],
     );
 
     res.status(201).json({
@@ -996,6 +1465,12 @@ app.post("/api/dishes/:dishId/reviews", requireAuth, async (req, res) => {
     if (err.code === "23505") {
       return res.status(409).json({
         error: "Możesz wystawić tylko jedną ocenę dla tego dania.",
+      });
+    }
+    if (err.code === "23503") {
+      return res.status(400).json({
+        error:
+            "Tabela dish_reviews w bazie ma klucz obcy na dishes(id) — uruchom w Neon zapytanie DROP CONSTRAINT dish_reviews_dish_id_fkey.",
       });
     }
     console.error("Błąd podczas zapisywania oceny:", err.message);
@@ -1048,7 +1523,6 @@ function formatPrepTimeLabel(minutes) {
   return m === 0 ? `${h} godz.` : `${h} godz. ${m} min`;
 }
 
-
 // Przyjmowanie zamówień i zapis w bazie danych (z planowaniem dostawy i walidacją godzin)
 app.post("/api/orders", optionalAuth, async (req, res) => {
   const {
@@ -1072,7 +1546,7 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
 
   const totalPortions = items.reduce(
       (sum, item) => sum + (Number(item.quantity) || 1),
-      0
+      0,
   );
 
   if (totalPortions > 100) {
@@ -1116,13 +1590,13 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
   const [hours, minutes] = String(scheduledTime).split(":").map(Number);
   const targetDateTime = new Date(year, month - 1, day, hours, minutes, 0);
   const minPreparationTime = new Date(
-      Date.now() + requiredPrepMinutes * 60 * 1000
+      Date.now() + requiredPrepMinutes * 60 * 1000,
   );
 
   if (targetDateTime < minPreparationTime) {
     return res.status(400).json({
       error: `Dla ${totalPortions} porcji wymagamy minimum ${formatPrepTimeLabel(
-          requiredPrepMinutes
+          requiredPrepMinutes,
       )} wyprzedzenia. Wybierz późniejszy termin.`,
     });
   }
@@ -1145,7 +1619,7 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
     if (requestedMinutes < openMinutes || requestedMinutes > closeMinutes) {
       const lastOrderHour = `${String(Math.floor(closeMinutes / 60)).padStart(
           2,
-          "0"
+          "0",
       )}:${String(closeMinutes % 60).padStart(2, "0")}`;
       return res.status(400).json({
         error: `W wybranym dniu zamówienia realizujemy w godzinach ${openingHours.open}–${lastOrderHour}.`,
@@ -1167,7 +1641,7 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
       const unitPrice = parseSafeNumber(
           item.price ??
           item.unit_price ??
-          item.total_price / (item.quantity || 1)
+          item.total_price / (item.quantity || 1),
       );
       const qty = parseSafeNumber(item.quantity) || 1;
       return sum + unitPrice * qty;
@@ -1223,9 +1697,12 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
       `;
 
       for (const item of items) {
+        const orderItemDishId = item.is_kids_dish
+            ? null
+            : item.dish_id || item.id;
         await client.query(itemQuery, [
           orderId,
-          item.dish_id || item.id,
+          orderItemDishId,
           item.dish_name || item.name,
           item.quantity,
           parseSafeNumber(item.price),
@@ -1257,7 +1734,7 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
         } catch (emailErr) {
           console.error(
               "Błąd podczas wysyłania e-maila z zamówieniem:",
-              emailErr.message
+              emailErr.message,
           );
         }
       }
@@ -1306,7 +1783,7 @@ app.get("/api/orders/my", requireAuth, async (req, res) => {
          FROM orders
          WHERE user_id = $1
          ORDER BY scheduled_date DESC, scheduled_time DESC, id DESC;`,
-        [req.user.id]
+        [req.user.id],
     );
 
     const orders = ordersRes.rows;
@@ -1320,7 +1797,7 @@ app.get("/api/orders/my", requireAuth, async (req, res) => {
          FROM order_items
          WHERE order_id = ANY($1::int[])
          ORDER BY id ASC;`,
-        [orderIds]
+        [orderIds],
     );
 
     const itemsByOrder = new Map();
@@ -1335,7 +1812,7 @@ app.get("/api/orders/my", requireAuth, async (req, res) => {
       const orderItems = itemsByOrder.get(order.id) || [];
       const totalPortions = orderItems.reduce(
           (sum, it) => sum + (Number(it.quantity) || 1),
-          0
+          0,
       );
       const requiredCancelMinutes = getRequiredPrepMinutes(totalPortions);
 
@@ -1343,11 +1820,11 @@ app.get("/api/orders/my", requireAuth, async (req, res) => {
       const [hours, minutes] = String(order.scheduled_time).split(":").map(Number);
       const targetDateTime = new Date(year, month - 1, day, hours, minutes, 0);
       const cancelDeadline = new Date(
-          targetDateTime.getTime() - requiredCancelMinutes * 60 * 1000
+          targetDateTime.getTime() - requiredCancelMinutes * 60 * 1000,
       );
 
       const isActiveStatus = ["pending", "confirmed"].includes(
-          String(order.status || "pending").toLowerCase()
+          String(order.status || "pending").toLowerCase(),
       );
       const canCancel = isActiveStatus && new Date() <= cancelDeadline;
 
@@ -1387,7 +1864,7 @@ app.patch("/api/orders/:id/cancel", requireAuth, async (req, res) => {
            TO_CHAR(scheduled_time, 'HH24:MI') AS scheduled_time
          FROM orders
          WHERE id = $1;`,
-        [orderId]
+        [orderId],
     );
 
     const order = orderRes.rows.at(0);
@@ -1415,11 +1892,11 @@ app.patch("/api/orders/:id/cancel", requireAuth, async (req, res) => {
 
     const itemsRes = await pool.query(
         "SELECT quantity FROM order_items WHERE order_id = $1;",
-        [orderId]
+        [orderId],
     );
     const totalPortions = itemsRes.rows.reduce(
         (sum, it) => sum + (Number(it.quantity) || 1),
-        0
+        0,
     );
     const requiredCancelMinutes = getRequiredPrepMinutes(totalPortions);
 
@@ -1427,13 +1904,13 @@ app.patch("/api/orders/:id/cancel", requireAuth, async (req, res) => {
     const [hours, minutes] = String(order.scheduled_time).split(":").map(Number);
     const targetDateTime = new Date(year, month - 1, day, hours, minutes, 0);
     const cancelDeadline = new Date(
-        targetDateTime.getTime() - requiredCancelMinutes * 60 * 1000
+        targetDateTime.getTime() - requiredCancelMinutes * 60 * 1000,
     );
 
     if (new Date() > cancelDeadline) {
       return res.status(400).json({
         error: `Minął czas na bezpłatne odwołanie (wymagane min. ${formatPrepTimeLabel(
-            requiredCancelMinutes
+            requiredCancelMinutes,
         )} przed godziną realizacji). Skontaktuj się telefonicznie z restauracją.`,
       });
     }
@@ -1453,7 +1930,6 @@ app.patch("/api/orders/:id/cancel", requireAuth, async (req, res) => {
         .json({ error: "Błąd serwera podczas anulowania zamówienia." });
   }
 });
-
 
 function timeToMinutes(timeStr) {
   const [hours, minutes] = String(timeStr).split(":").map(Number);
@@ -1589,12 +2065,14 @@ async function sendOrderEmail({
                                 companyNip = null,
                               }) {
   const configResult = await pool.query(
-      "SELECT email_user, email_pass, email_from FROM email_config LIMIT 1"
+      "SELECT email_user, email_pass, email_from FROM email_config LIMIT 1",
   );
   const config = configResult.rows.at(0);
 
   if (!config || !config.email_user || !config.email_pass) {
-    console.warn("Brak konfiguracji e-mail w tabeli email_config – pominięto wysyłkę maila");
+    console.warn(
+        "Brak konfiguracji e-mail w tabeli email_config – pominięto wysyłkę maila",
+    );
     return;
   }
 
@@ -1611,11 +2089,17 @@ async function sendOrderEmail({
   const itemsListHtml = items
       .map(
           (item) =>
-              `<li><strong>${item.dish_name || item.name}</strong> × ${item.quantity} — ${(
+              `<li><strong>${item.dish_name || item.name}</strong>${
+                  item.is_kids_dish
+                      ? ' <span style="color: #6e1e2b;">[Menu dziecięce]</span>'
+                      : ""
+              } × ${item.quantity} — ${(
                   Number(item.price) * Number(item.quantity)
               ).toFixed(2)} zł${
-                  item.special_notes || item.notes ? ` <em>(${item.special_notes || item.notes})</em>` : ""
-              }</li>`
+                  item.special_notes || item.notes
+                      ? ` <em>(${item.special_notes || item.notes})</em>`
+                      : ""
+              }</li>`,
       )
       .join("");
 
@@ -1655,7 +2139,6 @@ async function sendOrderEmail({
     `,
   });
 }
-
 
 // Przyjmowanie rezerwacji stolików i zapis w bazie danych (z losowaniem stolika 1-50 i min. 3h odstępu)
 app.post("/api/reservations", async (req, res) => {

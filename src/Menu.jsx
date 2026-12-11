@@ -21,9 +21,17 @@ function getEffectivePrice(dish) {
   return parseNumericPrice(activePrice);
 }
 
+function getReviewTargetId(dish, mode) {
+  const numericId = Number(dish?.id);
+  if (!Number.isFinite(numericId)) return dish?.id;
+  return mode === "kids" ? -Math.abs(numericId) : Math.abs(numericId);
+}
+
 export default function Menu() {
-  const [dishes, setDishes] = useState([]);
+  const [regularDishes, setRegularDishes] = useState([]);
+  const [childDishes, setChildDishes] = useState([]);
   const [allReviews, setAllReviews] = useState([]);
+  const [menuMode, setMenuMode] = useState("regular"); // "regular" | "kids"
   const [activeCategory, setActiveCategory] = useState("Wszystkie");
   const [sortBy, setSortBy] = useState("default");
   const [loading, setLoading] = useState(true);
@@ -57,7 +65,19 @@ export default function Menu() {
         const dishesRes = await fetch(`${API_URL}/api/dishes`);
         if (!dishesRes.ok) throw new Error("Błąd połączenia z serwerem");
         const dishesData = await dishesRes.json();
-        setDishes(dishesData);
+        setRegularDishes(Array.isArray(dishesData) ? dishesData : []);
+
+        try {
+          const childRes = await fetch(`${API_URL}/api/child-dishes`);
+          if (childRes.ok) {
+            const childData = await childRes.json();
+            setChildDishes(Array.isArray(childData) ? childData : []);
+          } else {
+            setChildDishes([]);
+          }
+        } catch {
+          setChildDishes([]);
+        }
 
         try {
           const reviewsRes = await fetch(`${API_URL}/api/reviews`);
@@ -102,16 +122,20 @@ export default function Menu() {
     return stats;
   }, [allReviews]);
 
+  const modeDishes = useMemo(() => {
+    return menuMode === "kids" ? childDishes : regularDishes;
+  }, [menuMode, childDishes, regularDishes]);
+
   const categories = useMemo(
-    () => ["Wszystkie", ...new Set(dishes.map((d) => d.category_name))],
-    [dishes],
+    () => ["Wszystkie", ...new Set(modeDishes.map((d) => d.category_name))],
+    [modeDishes],
   );
 
   const displayedDishes = useMemo(() => {
     const filtered =
       activeCategory === "Wszystkie"
-        ? dishes
-        : dishes.filter((d) => d.category_name === activeCategory);
+        ? modeDishes
+        : modeDishes.filter((d) => d.category_name === activeCategory);
 
     if (sortBy === "default") {
       return filtered;
@@ -124,8 +148,10 @@ export default function Menu() {
         case "price-desc":
           return getEffectivePrice(b) - getEffectivePrice(a);
         case "rating-desc": {
-          const avgA = reviewStatsByDish[a.id]?.average ?? -1;
-          const avgB = reviewStatsByDish[b.id]?.average ?? -1;
+          const avgA =
+            reviewStatsByDish[getReviewTargetId(a, menuMode)]?.average ?? -1;
+          const avgB =
+            reviewStatsByDish[getReviewTargetId(b, menuMode)]?.average ?? -1;
           return avgB - avgA;
         }
         case "name-asc":
@@ -140,14 +166,19 @@ export default function Menu() {
           return 0;
       }
     });
-  }, [dishes, activeCategory, sortBy, reviewStatsByDish]);
+  }, [modeDishes, activeCategory, sortBy, reviewStatsByDish, menuMode]);
+
+  const selectedReviewTargetId = useMemo(() => {
+    if (!selectedDish) return null;
+    return getReviewTargetId(selectedDish, selectedDish._menuMode || menuMode);
+  }, [selectedDish, menuMode]);
 
   const selectedDishReviews = useMemo(() => {
-    if (!selectedDish) return [];
+    if (selectedReviewTargetId === null) return [];
     return allReviews.filter(
-      (rev) => Number(rev.dish_id) === Number(selectedDish.id),
+      (rev) => Number(rev.dish_id) === Number(selectedReviewTargetId),
     );
-  }, [allReviews, selectedDish]);
+  }, [allReviews, selectedReviewTargetId]);
 
   // Sprawdzenie, czy zalogowany użytkownik już ocenił wybrane danie
   const userExistingReview = useMemo(() => {
@@ -167,8 +198,13 @@ export default function Menu() {
     currentUser?.role === "admin" &&
     String(currentUser?.email || "").toLowerCase() === "admin@admin.com";
 
+  const handleSwitchMode = (nextMode) => {
+    setMenuMode(nextMode);
+    setActiveCategory("Wszystkie");
+  };
+
   const handleOpenOrdering = (dish) => {
-    setSelectedDish(dish);
+    setSelectedDish({ ...dish, _menuMode: menuMode });
     setQuantity(1);
     setNotes("");
     setReviewRating(5);
@@ -178,6 +214,7 @@ export default function Menu() {
   };
 
   const handleConfirmOrder = () => {
+    const isKids = (selectedDish._menuMode || menuMode) === "kids";
     const orderPayload = {
       dish_id: selectedDish.id,
       name: selectedDish.name,
@@ -185,6 +222,7 @@ export default function Menu() {
       quantity: quantity,
       special_notes: notes,
       total_price: getEffectivePrice(selectedDish) * quantity,
+      is_kids_dish: isKids,
     };
 
     addToCart(orderPayload);
@@ -209,7 +247,7 @@ export default function Menu() {
     try {
       setReviewSubmitting(true);
       const res = await fetch(
-        `${API_URL}/api/dishes/${selectedDish.id}/reviews`,
+        `${API_URL}/api/dishes/${selectedReviewTargetId}/reviews`,
         {
           method: "POST",
           headers: {
@@ -280,14 +318,53 @@ export default function Menu() {
   }
 
   return (
-    <main className="section">
+    <main className="section menu-page">
       <div className="container">
+        <div className="menu-mode-bar">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={menuMode === "kids"}
+            aria-label="Przełącz kartę menu: Menu zwykłe lub Menu dziecięce"
+            className={`menu-mode-switch notranslate ${menuMode === "kids" ? "is-kids" : "is-regular"}`}
+            translate="no"
+            onClick={() =>
+              handleSwitchMode(menuMode === "regular" ? "kids" : "regular")
+            }
+          >
+            <span className="menu-mode-switch__thumb" aria-hidden="true" />
+            <span
+              className={`menu-mode-switch__option ${menuMode === "regular" ? "is-active" : ""}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleSwitchMode("regular");
+              }}
+            >
+              Menu zwykłe
+            </span>
+            <span
+              className={`menu-mode-switch__option ${menuMode === "kids" ? "is-active" : ""}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleSwitchMode("kids");
+              }}
+            >
+              Menu dziecięce
+            </span>
+          </button>
+        </div>
+
         <header className="center menu__header">
-          <p className="eyebrow">Tradycja i Smak</p>
-          <h2>Karta Dań</h2>
+          <p className="eyebrow">
+            {menuMode === "kids" ? "Dla najmłodszych gości" : "Tradycja i Smak"}
+          </p>
+          <h2>
+            {menuMode === "kids" ? "Karta Dań — Menu Dziecięce" : "Karta Dań"}
+          </h2>
           <p className="menu__intro">
-            Wszystkie potrawy przygotowujemy ze świeżych, lokalnych produktów
-            według tradycyjnych włoskich receptur.
+            {menuMode === "kids"
+              ? "Delikatne smaki dopasowane do najmłodszych gości, przygotowywane ze świeżych produktów w tradycyjnym włoskim stylu."
+              : "Wszystkie potrawy przygotowujemy ze świeżych, lokalnych produktów według tradycyjnych włoskich receptur."}
           </p>
         </header>
 
@@ -324,46 +401,52 @@ export default function Menu() {
         </div>
 
         <div className="panel">
-          <ul className="dishes">
-            {displayedDishes.map((dish) => {
-              const stats = reviewStatsByDish[dish.id];
+          {displayedDishes.length === 0 ? (
+            <p className="center menu__empty-mode">
+              Brak pozycji w tym dziale menu.
+            </p>
+          ) : (
+            <ul className="dishes">
+              {displayedDishes.map((dish) => {
+                const stats = reviewStatsByDish[getReviewTargetId(dish, menuMode)];
 
-              return (
-                <li
-                  key={dish.id}
-                  className="dish-card"
-                  onClick={() => handleOpenOrdering(dish)}
-                >
-                  <img
-                    src={dish.image_url}
-                    alt={dish.name}
-                    className="dish-card__img"
-                  />
-                  <div>
-                    <div className="dish__row">
-                      <h3>{dish.name}</h3>
-                      <div className="dish__line"></div>
-                      <span className="price">
-                        {getEffectivePrice(dish).toFixed(2)} zł
-                      </span>
-                    </div>
-                    <p>{dish.description}</p>
+                return (
+                  <li
+                    key={dish.id}
+                    className="dish-card"
+                    onClick={() => handleOpenOrdering(dish)}
+                  >
+                    <img
+                      src={dish.image_url}
+                      alt={dish.name}
+                      className="dish-card__img"
+                    />
+                    <div>
+                      <div className="dish__row">
+                        <h3>{dish.name}</h3>
+                        <div className="dish__line"></div>
+                        <span className="price">
+                          {getEffectivePrice(dish).toFixed(2)} zł
+                        </span>
+                      </div>
+                      <p>{dish.description}</p>
 
-                    <div className="dish__meta">
-                      {dish.tag && <span className="tag">{dish.tag}</span>}
-                      <span
-                        className={`dish__rating-badge ${stats ? "has-reviews" : ""}`}
-                      >
-                        {stats
-                          ? `★ ${stats.average.toFixed(1)} (${stats.count})`
-                          : "Brak ocen — kliknij, aby ocenić"}
-                      </span>
+                      <div className="dish__meta">
+                        {dish.tag && <span className="tag">{dish.tag}</span>}
+                        <span
+                          className={`dish__rating-badge ${stats ? "has-reviews" : ""}`}
+                        >
+                          {stats
+                            ? `★ ${stats.average.toFixed(1)} (${stats.count})`
+                            : "Brak ocen — kliknij, aby ocenić"}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
       </div>
 
@@ -437,8 +520,8 @@ export default function Menu() {
                   Opinie klientów ({selectedDishReviews.length})
                 </h4>
                 <span className="menu-reviews__avg">
-                  {reviewStatsByDish[selectedDish.id]
-                    ? `Średnia: ${reviewStatsByDish[selectedDish.id].average.toFixed(1)} / 5 ★`
+                  {reviewStatsByDish[selectedReviewTargetId]
+                    ? `Średnia: ${reviewStatsByDish[selectedReviewTargetId].average.toFixed(1)} / 5 ★`
                     : "Brak ocen"}
                 </span>
               </div>

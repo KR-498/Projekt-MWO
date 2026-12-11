@@ -3189,3 +3189,108 @@ body.subpage .nav-orders-btn:hover {
 .nav-orders-btn:active {
   transform: scale(0.97);
 }
+
+/* ==========================================================================
+   PRZEŁĄCZNIK MENU ZWYKŁE / MENU DZIECIĘCE (W STYLU PL / ENG)
+   ========================================================================== */
+.menu-page.section {
+  padding-top: clamp(0.75rem, 2.5vw, 1.75rem);
+}
+
+.menu-mode-bar {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 2.25rem;
+}
+
+.menu-mode-switch {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  min-width: 280px;
+  height: 38px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(246, 241, 233, 0.92);
+  cursor: pointer;
+  user-select: none;
+  box-shadow: 0 4px 16px rgba(36, 32, 28, 0.1);
+  transition:
+    background-color 0.3s ease,
+    border-color 0.3s ease,
+    box-shadow 0.3s ease,
+    transform 0.15s ease;
+}
+
+[data-theme="dark"] .menu-mode-switch {
+  background: rgba(35, 29, 25, 0.92);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+.menu-mode-switch:hover {
+  border-color: var(--burgundy-text);
+}
+
+.menu-mode-switch:active {
+  transform: scale(0.97);
+}
+
+.menu-mode-switch__thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  height: calc(100% - 6px);
+  border-radius: 999px;
+  background: var(--burgundy);
+  box-shadow: 0 2px 8px rgba(110, 30, 43, 0.45);
+  transform: translateX(0);
+  transition:
+    transform 0.36s cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 0.25s ease;
+  pointer-events: none;
+}
+
+.menu-mode-switch.is-kids .menu-mode-switch__thumb {
+  transform: translateX(100%);
+}
+
+.menu-mode-switch__option {
+  position: relative;
+  z-index: 1;
+  padding: 0 0.85rem;
+  text-align: center;
+  font-family: var(--sans);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+  line-height: 1;
+  transition: color 0.25s ease;
+}
+
+.menu-mode-switch__option.is-active {
+  color: #ffffff;
+}
+
+.menu__empty-mode {
+  padding: 2rem 1rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+@media (max-width: 520px) {
+  .menu-mode-switch {
+    min-width: 248px;
+    height: 34px;
+  }
+
+  .menu-mode-switch__option {
+    padding: 0 0.6rem;
+    font-size: 0.64rem;
+  }
+}
