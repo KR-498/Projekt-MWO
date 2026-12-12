@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useAuth } from './AuthContext';
+import PasswordInput from './PasswordInput';
 
 const PASSWORD_RULES = [
     { id: 'len', label: 'Minimum 8 znaków', test: (pwd) => pwd.length >= 8 },
@@ -144,6 +145,7 @@ export default function AuthModal() {
             setLoading(false);
         }
     };
+
     const headingText =
         mode === 'login'
             ? 'Witaj ponownie'
@@ -293,13 +295,15 @@ export default function AuthModal() {
                             </div>
                         </div>
                     )}
+
                     <div className="cart-planning__group">
                         <label>{mode === 'reset' ? 'Nowe hasło *' : 'Hasło *'}</label>
-                        <input
-                            type="password"
+                        <PasswordInput
+                            key={`pwd-${mode}`}
                             placeholder={mode === 'login' ? 'Wpisz hasło' : 'Minimum 8 znaków'}
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
+                            autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                             required
                         />
 
@@ -359,11 +363,11 @@ export default function AuthModal() {
                     {mode === 'reset' && (
                         <div className="cart-planning__group">
                             <label>Powtórz nowe hasło *</label>
-                            <input
-                                type="password"
+                            <PasswordInput
                                 placeholder="Wpisz ponownie nowe hasło"
                                 value={confirmPassword}
                                 onChange={(e) => setConfirmPassword(e.target.value)}
+                                autoComplete="new-password"
                                 required
                             />
                         </div>
