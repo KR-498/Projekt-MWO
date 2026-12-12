@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { getOpeningHoursForDate } from "./openingHoursUtils";
 import PhonePrefixSelect from "./PhonePrefixSelect";
 
@@ -25,6 +26,7 @@ function timeToMinutes(timeStr) {
 }
 
 export default function Reservation() {
+  const { t } = useTranslation();
   const [selectedDate, setSelectedDate] = useState("");
   const [phonePrefix, setPhonePrefix] = useState("+48");
   const [customPrefix, setCustomPrefix] = useState("+");
@@ -72,7 +74,7 @@ export default function Reservation() {
     setSelectedDate(newDate);
 
     if (newDate && newDate < getTodayDateString()) {
-      setError("Nie można zarezerwować stolika na datę z przeszłości.");
+      setError(t("reservation.errPastDate"));
       return;
     }
 
@@ -82,9 +84,7 @@ export default function Reservation() {
       hoursLoaded,
     );
     if (hours.closed) {
-      setError(
-        "W wybranym dniu restauracja jest zamknięta. Prosimy wybrać inny dzień.",
-      );
+      setError(t("reservation.errClosedDayChooseOther"));
     } else {
       setError(null);
     }
@@ -121,7 +121,7 @@ export default function Reservation() {
     const timeVal = formData.get("time");
 
     if (dateVal < getTodayDateString() || isDateTimeInPast(dateVal, timeVal)) {
-      setError("Nie można dokonać rezerwacji na termin z przeszłości.");
+      setError(t("reservation.errPastDateTime"));
       return;
     }
 
@@ -132,7 +132,7 @@ export default function Reservation() {
         hoursLoaded,
       );
       if (hours.closed) {
-        setError("W wybranym dniu restauracja jest zamknięta.");
+        setError(t("reservation.errClosedDay"));
         return;
       }
 
@@ -142,7 +142,10 @@ export default function Reservation() {
         reqMinutes > timeToMinutes(hours.close)
       ) {
         setError(
-          `W wybranym dniu restauracja czynna jest w godzinach ${hours.open}–${hours.close}.`,
+          t("reservation.errOutsideHours", {
+            open: hours.open,
+            close: hours.close,
+          }),
         );
         return;
       }
@@ -182,7 +185,7 @@ export default function Reservation() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || "Nie udało się zapisać rezerwacji.");
+        throw new Error(data.error || t("reservation.errSaveFailed"));
       }
 
       setAssignedTable(data.reservation?.table_number ?? null);
@@ -194,7 +197,7 @@ export default function Reservation() {
       setCustomPrefix("+");
       setPhone("");
     } catch (err) {
-      setError(err.message || "Błąd połączenia z serwerem.");
+      setError(err.message || t("common.serverError"));
     } finally {
       setIsSubmitting(false);
     }
@@ -205,24 +208,23 @@ export default function Reservation() {
       <section className="section reservation" id="rezerwacja">
         <div className="container reservation__grid">
           <div className="reservation__intro">
-            <p className="eyebrow">Twój stolik czeka</p>
-            <h2>Zarezerwuj stolik</h2>
-            <p>
-              Kilka miejsc przy barze jest dostępne dla gości bez rezerwacji.
-            </p>
+            <p className="eyebrow">{t("reservation.eyebrow")}</p>
+            <h2>{t("reservation.title")}</h2>
+            <p>{t("reservation.barNote")}</p>
             <p className="questions">
-              Pytania? <a href="tel:+15035550182">(503) 555-0182</a>
+              {t("reservation.questions")}{" "}
+              <a href="tel:+15035550182">(503) 555-0182</a>
             </p>
           </div>
 
           <form className="form" id="reservation-form" onSubmit={handleSubmit}>
             <div className="field">
-              <label htmlFor="name">Imię i nazwisko</label>
+              <label htmlFor="name">{t("reservation.nameLabel")}</label>
               <input
                 type="text"
                 id="name"
                 name="name"
-                placeholder="Jan Kowalski"
+                placeholder={t("reservation.namePlaceholder")}
                 autoComplete="name"
                 minLength={3}
                 required
@@ -230,19 +232,19 @@ export default function Reservation() {
             </div>
 
             <div className="field">
-              <label htmlFor="email">E-mail</label>
+              <label htmlFor="email">{t("reservation.emailLabel")}</label>
               <input
                 type="email"
                 id="email"
                 name="email"
-                placeholder="jan@example.com"
+                placeholder={t("reservation.emailPlaceholder")}
                 autoComplete="email"
                 required
               />
             </div>
 
             <div className="field">
-              <label htmlFor="phone">Telefon</label>
+              <label htmlFor="phone">{t("reservation.phoneLabel")}</label>
               <div
                 style={{
                   display: "grid",
@@ -269,8 +271,8 @@ export default function Reservation() {
                     placeholder="+..."
                     maxLength={4}
                     pattern="\+\d{1,3}"
-                    title="Znak + oraz od 1 do 3 cyfr (np. +351)"
-                    aria-label="Własny prefiks kraju"
+                    title={t("common.prefixTitle")}
+                    aria-label={t("common.customCountryPrefix")}
                     required
                   />
                 )}
@@ -291,7 +293,7 @@ export default function Reservation() {
 
             <div className="field-row">
               <div className="field">
-                <label htmlFor="date">Data</label>
+                <label htmlFor="date">{t("reservation.dateLabel")}</label>
                 <input
                   type="date"
                   id="date"
@@ -304,7 +306,7 @@ export default function Reservation() {
               </div>
               <div className="field">
                 <label htmlFor="time">
-                  Godzina
+                  {t("reservation.timeLabel")}
                   {selectedDate && !openingHours.closed && openingHours.open
                     ? ` (${openingHours.open}–${openingHours.close})`
                     : ""}
@@ -323,14 +325,14 @@ export default function Reservation() {
             </div>
 
             <div className="field">
-              <label htmlFor="guests">Liczba osób</label>
+              <label htmlFor="guests">{t("reservation.guestsLabel")}</label>
               <select id="guests" name="guests" required defaultValue="2">
-                <option value="1">1 osoba</option>
-                <option value="2">2 osoby</option>
-                <option value="3">3 osoby</option>
-                <option value="4">4 osoby</option>
-                <option value="5">5 osób</option>
-                <option value="6">6 osób</option>
+                <option value="1">{t("reservation.guest1")}</option>
+                <option value="2">{t("reservation.guest2")}</option>
+                <option value="3">{t("reservation.guest3")}</option>
+                <option value="4">{t("reservation.guest4")}</option>
+                <option value="5">{t("reservation.guest5")}</option>
+                <option value="6">{t("reservation.guest6")}</option>
               </select>
             </div>
 
@@ -339,13 +341,13 @@ export default function Reservation() {
               className="btn btn--dark"
               disabled={isSubmitting || openingHours.closed}
             >
-              {isSubmitting ? "Wysyłanie..." : "Potwierdź rezerwację"}{" "}
+              {isSubmitting
+                ? t("reservation.submitting")
+                : t("reservation.submit")}{" "}
               <span aria-hidden="true">→</span>
             </button>
 
-            <p className="form__note">
-              Dla grup powyżej 6 osób prosimy o kontakt telefoniczny.
-            </p>
+            <p className="form__note">{t("reservation.largeGroupNote")}</p>
 
             {error && (
               <p className="error" role="alert" style={{ marginTop: "1rem" }}>
@@ -360,12 +362,14 @@ export default function Reservation() {
                 role="status"
                 style={{ display: "block" }}
               >
-                Dziękujemy! Twoja rezerwacja została przyjęta
-                {assignedTable ? ` (Stolik nr ${assignedTable}).` : "."}
+                {t("reservation.successAccepted")}
+                {assignedTable
+                  ? t("reservation.successTable", { table: assignedTable })
+                  : "."}
                 {confirmedEmail && (
                   <>
                     {" "}
-                    Potwierdzenie zostało wysłane na adres{" "}
+                    {t("reservation.successEmailSent")}{" "}
                     <strong>{confirmedEmail}</strong>.
                   </>
                 )}

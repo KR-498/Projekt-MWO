@@ -1,22 +1,23 @@
+import { useTranslation } from 'react-i18next';
 import { useTheme } from './ThemeContext';
 
 const SUN_RAY_ANGLES = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
 
 export default function ThemeSwitch() {
+    const { t } = useTranslation();
     const { isDark, toggleTheme } = useTheme();
 
     return (
         <label
-            className={`theme-toggle notranslate ${isDark ? 'is-dark' : 'is-light'}`}
-            translate="no"
-            title={isDark ? 'Przełącz na tryb jasny' : 'Przełącz na tryb ciemny'}
+            className={`theme-toggle ${isDark ? 'is-dark' : 'is-light'}`}
+            title={isDark ? t('switches.switchToLight') : t('switches.switchToDark')}
         >
             <input
                 type="checkbox"
                 className="theme-toggle__input"
                 checked={!isDark}
                 onChange={toggleTheme}
-                aria-label={isDark ? 'Włącz tryb jasny' : 'Włącz tryb ciemny'}
+                aria-label={isDark ? t('switches.enableLight') : t('switches.enableDark')}
             />
             <span className="theme-toggle__track" aria-hidden="true">
         <span className="theme-toggle__stars">

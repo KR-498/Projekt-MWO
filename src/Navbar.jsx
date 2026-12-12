@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { useCart } from './CartContext';
 import { useAuth } from './AuthContext';
 import CartSidebar from './CartSidebar';
@@ -7,6 +8,7 @@ import MyOrdersModal from './MyOrdersModal';
 import logo from './assets/logo.png';
 
 export default function Navbar() {
+    const { t } = useTranslation();
     const { cartItems, setIsCartOpen } = useCart();
     const { user, isAuthenticated, isAdmin, setIsAuthModalOpen, setIsAdminSettingsOpen, logout } = useAuth();
     const [isMyOrdersOpen, setIsMyOrdersOpen] = useState(false);
@@ -16,7 +18,7 @@ export default function Navbar() {
     return (
         <header id="hednav">
             <div className="site-brand">
-                <NavLink to="/" className="brand notranslate" translate="no" style={{ textDecoration: 'none' }}>
+                <NavLink to="/" className="brand" style={{ textDecoration: 'none' }}>
                     <img
                         src={logo}
                         alt="Sapore & Amore Logo"
@@ -31,34 +33,34 @@ export default function Navbar() {
 
             <nav className="nav" style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
                 <div className="nav-links">
-                    <NavLink to="/" end className={({ isActive }) => isActive ? "nav-reserve" : ""}>Główna</NavLink>
-                    <NavLink to="/menu" className={({ isActive }) => isActive ? "nav-reserve" : ""}>Menu</NavLink>
-                    <NavLink to="/ranking" className={({ isActive }) => isActive ? "nav-reserve" : ""}>Ranking</NavLink>
-                    <NavLink to="/about" className={({ isActive }) => isActive ? "nav-reserve" : ""}>O&nbsp;nas</NavLink>
-                    <NavLink to="/reservation" className={({ isActive }) => isActive ? "nav-reserve" : ""}>Rezerwacje</NavLink>
-                    <NavLink to="/kontakt" className={({ isActive }) => isActive ? "nav-reserve" : ""}>Kontakt</NavLink>
+                    <NavLink to="/" end className={({ isActive }) => isActive ? "nav-reserve" : ""}>{t('nav.home')}</NavLink>
+                    <NavLink to="/menu" className={({ isActive }) => isActive ? "nav-reserve" : ""}>{t('nav.menu')}</NavLink>
+                    <NavLink to="/ranking" className={({ isActive }) => isActive ? "nav-reserve" : ""}>{t('nav.ranking')}</NavLink>
+                    <NavLink to="/about" className={({ isActive }) => isActive ? "nav-reserve" : ""}>{t('nav.about')}</NavLink>
+                    <NavLink to="/reservation" className={({ isActive }) => isActive ? "nav-reserve" : ""}>{t('nav.reservations')}</NavLink>
+                    <NavLink to="/kontakt" className={({ isActive }) => isActive ? "nav-reserve" : ""}>{t('nav.contact')}</NavLink>
                 </div>
 
                 {/* SEKCJA KONTA UŻYTKOWNIKA */}
                 {isAuthenticated ? (
                     <div className="nav-user">
                         <span className="nav-user__greeting">
-                            Cześć, <strong className="notranslate" translate="no">{user.name.split(' ').at(0)}</strong>
+                            {t('nav.greeting')} <strong>{user.name.split(' ').at(0)}</strong>
                         </span>
                         <button
                             type="button"
                             onClick={() => setIsMyOrdersOpen(true)}
                             className="nav-orders-btn"
                         >
-                            Moje zamówienia
+                            {t('nav.myOrders')}
                         </button>
                         {isAdmin && (
                             <button
                                 type="button"
                                 onClick={() => setIsAdminSettingsOpen(true)}
                                 className="nav-admin-settings-btn"
-                                title="Ustawienia godzin otwarcia"
-                                aria-label="Ustawienia godzin otwarcia"
+                                title={t('nav.adminSettings')}
+                                aria-label={t('nav.adminSettings')}
                             >
                                 <svg
                                     viewBox="0 0 24 24"
@@ -81,7 +83,7 @@ export default function Navbar() {
                             onClick={logout}
                             className="nav-user__logout"
                         >
-                            Wyloguj
+                            {t('nav.logout')}
                         </button>
                     </div>
                 ) : (
@@ -90,13 +92,13 @@ export default function Navbar() {
                         onClick={() => setIsAuthModalOpen(true)}
                         className="nav-login-btn"
                     >
-                        Zaloguj
+                        {t('nav.login')}
                     </button>
                 )}
 
                 <button
-                    className="navbar-cart-btn notranslate"
-                    translate="no"
+                    className="navbar-cart-btn"
+                    aria-label={t('nav.openCart')}
                     onClick={() => setIsCartOpen(true)}
                     style={{ position: 'relative', background: 'none', border: 'none', cursor: 'pointer', fontSize: '1.4rem', padding: '5px', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                 >

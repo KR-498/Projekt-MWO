@@ -1,32 +1,40 @@
 import { useState, useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { useAuth } from "./AuthContext";
 import { ISO_DAYS, expandRowsToWeekSchedule } from "./openingHoursUtils";
+import {
+  translateCategoryName,
+  translateTag,
+  translateDishName,
+  ensureDynamicDishesTranslated,
+} from "./i18n";
 
 const API_URL = "http://localhost:4000";
 
-async function parseJsonResponse(res) {
+async function parseJsonResponse(res, t) {
   const contentType = res.headers.get("content-type") || "";
   if (!contentType.includes("application/json")) {
     throw new Error(
-        `Serwer zwrócił nieoczekiwaną odpowiedź (${res.status}) — zatrzymaj (Ctrl+C) i uruchom ponownie serwer backendu (node server.js / npm run dev:all).`,
+      t("admin.unexpectedResponse", { status: res.status }),
     );
   }
   const data = await res.json();
   if (!res.ok) {
-    throw new Error(data.error || "Operacja nie powiodła się.");
+    throw new Error(data.error || t("admin.operationFailed"));
   }
   return data;
 }
 
 function OpeningHoursTab({ token, onClose }) {
+  const { t } = useTranslation();
   const [schedule, setSchedule] = useState(() =>
-      ISO_DAYS.map(({ iso, label }) => ({
-        isoDay: iso,
-        label,
-        isOpen: false,
-        openTime: "17:00",
-        closeTime: "22:00",
-      })),
+    ISO_DAYS.map(({ iso, label }) => ({
+      isoDay: iso,
+      label,
+      isOpen: false,
+      openTime: "17:00",
+      closeTime: "22:00",
+    })),
   );
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -37,38 +45,38 @@ function OpeningHoursTab({ token, onClose }) {
     let cancelled = false;
 
     fetch(`${API_URL}/api/opening-hours`)
-        .then((res) => {
-          if (!res.ok) throw new Error("Nie udało się pobrać godzin otwarcia.");
-          return res.json();
-        })
-        .then((data) => {
-          if (!cancelled && Array.isArray(data)) {
-            setSchedule(expandRowsToWeekSchedule(data));
-          }
-        })
-        .catch((err) => {
-          if (!cancelled) {
-            setError(err.message || "Błąd połączenia z serwerem.");
-          }
-        })
-        .finally(() => {
-          if (!cancelled) {
-            setLoading(false);
-          }
-        });
+      .then((res) => {
+        if (!res.ok) throw new Error(t("admin.hoursFetchError"));
+        return res.json();
+      })
+      .then((data) => {
+        if (!cancelled && Array.isArray(data)) {
+          setSchedule(expandRowsToWeekSchedule(data));
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err.message || t("common.serverError"));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [t]);
 
   const updateDayField = (isoDay, field, value) => {
     setSuccessMsg(null);
     setError(null);
     setSchedule((prev) =>
-        prev.map((day) =>
-            day.isoDay === isoDay ? { ...day, [field]: value } : day,
-        ),
+      prev.map((day) =>
+        day.isoDay === isoDay ? { ...day, [field]: value } : day,
+      ),
     );
   };
 
@@ -88,14 +96,14 @@ function OpeningHoursTab({ token, onClose }) {
         body: JSON.stringify({ schedule }),
       });
 
-      const data = await parseJsonResponse(res);
+      const data = await parseJsonResponse(res, t);
       if (Array.isArray(data.rows)) {
         setSchedule(expandRowsToWeekSchedule(data.rows));
       }
-      setSuccessMsg("Godziny otwarcia zostały zaktualizowane w bazie danych.");
+      setSuccessMsg(t("admin.hoursSaveSuccess"));
       window.dispatchEvent(new Event("opening-hours-updated"));
     } catch (err) {
-      setError(err.message || "Błąd podczas zapisywania godzin otwarcia.");
+      setError(err.message || t("admin.hoursSaveError"));
     } finally {
       setSaving(false);
     }
@@ -103,87 +111,92 @@ function OpeningHoursTab({ token, onClose }) {
 
   if (loading) {
     return (
-        <p className="admin-settings-modal__loading">
-          Pobieranie aktualnych godzin z bazy...
-        </p>
+      <p className="admin-settings-modal__loading">
+        {t("admin.hoursLoading")}
+      </p>
     );
   }
 
   return (
-      <form onSubmit={handleSubmit} className="admin-settings-form">
-        <div className="admin-hours-list">
-          {schedule.map((day) => (
-              <div
-                  key={day.isoDay}
-                  className={`admin-hours-row ${day.isOpen ? "" : "is-closed"}`}
-              >
-                <div className="admin-hours-row__day">
-                  <label className="admin-hours-toggle">
-                    <input
-                        type="checkbox"
-                        checked={day.isOpen}
-                        onChange={(e) =>
-                            updateDayField(day.isoDay, "isOpen", e.target.checked)
-                        }
-                    />
-                    <span className="admin-hours-row__name">{day.label}</span>
-                  </label>
-                </div>
-
-                {day.isOpen ? (
-                    <div className="admin-hours-row__inputs">
-                      <input
-                          type="time"
-                          step={60}
-                          value={day.openTime}
-                          onChange={(e) =>
-                              updateDayField(day.isoDay, "openTime", e.target.value)
-                          }
-                          aria-label={`Godzina otwarcia – ${day.label}`}
-                          required
-                      />
-                      <span className="admin-hours-row__sep">—</span>
-                      <input
-                          type="time"
-                          step={60}
-                          value={day.closeTime}
-                          onChange={(e) =>
-                              updateDayField(day.isoDay, "closeTime", e.target.value)
-                          }
-                          aria-label={`Godzina zamknięcia – ${day.label}`}
-                          required
-                      />
-                    </div>
-                ) : (
-                    <span className="admin-hours-row__closed-label">Zamknięte</span>
-                )}
+    <form onSubmit={handleSubmit} className="admin-settings-form">
+      <div className="admin-hours-list">
+        {schedule.map((day) => {
+          const dayName = t(`days.${day.isoDay}`);
+          return (
+            <div
+              key={day.isoDay}
+              className={`admin-hours-row ${day.isOpen ? "" : "is-closed"}`}
+            >
+              <div className="admin-hours-row__day">
+                <label className="admin-hours-toggle">
+                  <input
+                    type="checkbox"
+                    checked={day.isOpen}
+                    onChange={(e) =>
+                      updateDayField(day.isoDay, "isOpen", e.target.checked)
+                    }
+                  />
+                  <span className="admin-hours-row__name">{dayName}</span>
+                </label>
               </div>
-          ))}
-        </div>
 
-        {error && <p className="cart-planning__error">{error}</p>}
-        {successMsg && (
-            <p className="admin-settings-modal__success">{successMsg}</p>
-        )}
+              {day.isOpen ? (
+                <div className="admin-hours-row__inputs">
+                  <input
+                    type="time"
+                    step={60}
+                    value={day.openTime}
+                    onChange={(e) =>
+                      updateDayField(day.isoDay, "openTime", e.target.value)
+                    }
+                    aria-label={t("admin.openTimeAria", { day: dayName })}
+                    required
+                  />
+                  <span className="admin-hours-row__sep">—</span>
+                  <input
+                    type="time"
+                    step={60}
+                    value={day.closeTime}
+                    onChange={(e) =>
+                      updateDayField(day.isoDay, "closeTime", e.target.value)
+                    }
+                    aria-label={t("admin.closeTimeAria", { day: dayName })}
+                    required
+                  />
+                </div>
+              ) : (
+                <span className="admin-hours-row__closed-label">
+                  {t("common.closed")}
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
 
-        <div className="admin-settings-modal__actions">
-          <button
-              type="button"
-              className="admin-settings-modal__cancel"
-              onClick={onClose}
-              disabled={saving}
-          >
-            Zamknij
-          </button>
-          <button
-              type="submit"
-              className="cart-sidebar__submit-btn admin-settings-modal__save"
-              disabled={saving}
-          >
-            {saving ? "Zapisywanie..." : "Zapisz w bazie"}
-          </button>
-        </div>
-      </form>
+      {error && <p className="cart-planning__error">{error}</p>}
+      {successMsg && (
+        <p className="admin-settings-modal__success">{successMsg}</p>
+      )}
+
+      <div className="admin-settings-modal__actions">
+        <button
+          type="button"
+          className="admin-settings-modal__cancel"
+          onClick={onClose}
+          disabled={saving}
+        >
+          {t("common.close")}
+        </button>
+        <button
+          type="submit"
+          className="cart-sidebar__submit-btn admin-settings-modal__save"
+          disabled={saving}
+        >
+          {saving ? t("common.saving") : t("admin.saveInDb")}
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -197,9 +210,9 @@ function formatPriceInputValue(value) {
   const sepChar = sepMatch[0];
   const intPart = raw.slice(0, sepIndex).replace(/[.,]/g, "");
   const decPart = raw
-      .slice(sepIndex + 1)
-      .replace(/[.,]/g, "")
-      .slice(0, 2);
+    .slice(sepIndex + 1)
+    .replace(/[.,]/g, "")
+    .slice(0, 2);
   return `${intPart}${sepChar}${decPart}`;
 }
 
@@ -213,13 +226,14 @@ const ALLOWED_IMAGE_TYPES = [
 
 function sortDishesList(list) {
   return [...list].sort(
-      (a, b) =>
-          (Number(a.display_order) || 999) - (Number(b.display_order) || 999) ||
-          Number(a.id) - Number(b.id),
+    (a, b) =>
+      (Number(a.display_order) || 999) - (Number(b.display_order) || 999) ||
+      Number(a.id) - Number(b.id),
   );
 }
 
 function DishesManagerTab({ token, onClose }) {
+  const { t } = useTranslation();
   const [menuScope, setMenuScope] = useState("regular"); // 'regular' | 'kids'
   const [dishes, setDishes] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -255,11 +269,13 @@ function DishesManagerTab({ token, onClose }) {
   const [successMsg, setSuccessMsg] = useState(null);
 
   const dishesEndpoint =
-      menuScope === "kids" ? `${API_URL}/api/child-dishes` : `${API_URL}/api/dishes`;
+    menuScope === "kids"
+      ? `${API_URL}/api/child-dishes`
+      : `${API_URL}/api/dishes`;
   const categoriesEndpoint =
-      menuScope === "kids"
-          ? `${API_URL}/api/child-categories`
-          : `${API_URL}/api/categories`;
+    menuScope === "kids"
+      ? `${API_URL}/api/child-categories`
+      : `${API_URL}/api/categories`;
 
   useEffect(() => {
     let cancelled = false;
@@ -270,41 +286,42 @@ function DishesManagerTab({ token, onClose }) {
 
     Promise.all([
       fetch(dishesEndpoint).then((r) => {
-        if (!r.ok) throw new Error("Nie udało się pobrać listy posiłków.");
+        if (!r.ok) throw new Error(t("admin.dishesFetchError"));
         return r.json();
       }),
       fetch(categoriesEndpoint).then((r) => (r.ok ? r.json() : [])),
     ])
-        .then(([dishesData, categoriesData]) => {
-          if (cancelled) return;
-          const safeDishes = Array.isArray(dishesData) ? dishesData : [];
-          const safeCategories = Array.isArray(categoriesData)
-              ? categoriesData
-              : [];
+      .then(([dishesData, categoriesData]) => {
+        if (cancelled) return;
+        const safeDishes = Array.isArray(dishesData) ? dishesData : [];
+        const safeCategories = Array.isArray(categoriesData)
+          ? categoriesData
+          : [];
 
-          setDishes(safeDishes);
-          setCategories(safeCategories);
-          if (safeCategories.length > 0) {
-            setNewCategoryId(String(safeCategories[0].id));
-          } else {
-            setNewCategoryId("");
-          }
-        })
-        .catch((err) => {
-          if (!cancelled) {
-            setError(err.message || "Błąd połączenia z serwerem.");
-          }
-        })
-        .finally(() => {
-          if (!cancelled) {
-            setLoading(false);
-          }
-        });
+        setDishes(safeDishes);
+        setCategories(safeCategories);
+        ensureDynamicDishesTranslated(safeDishes);
+        if (safeCategories.length > 0) {
+          setNewCategoryId(String(safeCategories[0].id));
+        } else {
+          setNewCategoryId("");
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err.message || t("common.serverError"));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
 
     return () => {
       cancelled = true;
     };
-  }, [dishesEndpoint, categoriesEndpoint]);
+  }, [dishesEndpoint, categoriesEndpoint, t]);
 
   const handleScopeChange = (nextScope) => {
     if (nextScope === menuScope) return;
@@ -325,9 +342,9 @@ function DishesManagerTab({ token, onClose }) {
     }
 
     const matchedCategory =
-        categories.find((c) => Number(c.id) === Number(dish.category_id)) ||
-        categories.find((c) => c.name === dish.category_name) ||
-        categories[0];
+      categories.find((c) => Number(c.id) === Number(dish.category_id)) ||
+      categories.find((c) => c.name === dish.category_name) ||
+      categories[0];
 
     setEditDraft({
       name: dish.name || "",
@@ -358,13 +375,13 @@ function DishesManagerTab({ token, onClose }) {
     }
 
     if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      setEditError("Wybierz plik graficzny w formacie JPG, PNG, WEBP lub AVIF.");
+      setEditError(t("admin.invalidImageFormat"));
       e.target.value = "";
       return;
     }
 
     if (file.size > 6 * 1024 * 1024) {
-      setEditError("Maksymalny rozmiar zdjęcia to 6 MB.");
+      setEditError(t("admin.maxImageSize"));
       e.target.value = "";
       return;
     }
@@ -380,7 +397,7 @@ function DishesManagerTab({ token, onClose }) {
       }
     };
     reader.onerror = () => {
-      setEditError("Nie udało się odczytać wybranego pliku.");
+      setEditError(t("admin.fileReadError"));
     };
     reader.readAsDataURL(file);
   };
@@ -400,32 +417,30 @@ function DishesManagerTab({ token, onClose }) {
 
     const nameTrimmed = String(editDraft.name || "").trim();
     if (!nameTrimmed || nameTrimmed.length > 100) {
-      setEditError("Podaj nazwę posiłku (maksymalnie 100 znaków).");
+      setEditError(t("admin.errDishName"));
       return;
     }
 
     if (!editDraft.categoryId) {
-      setEditError("Wybierz kategorię posiłku.");
+      setEditError(t("admin.errDishCategory"));
       return;
     }
 
     const priceTrimmed = String(editDraft.price || "").trim();
     if (!/^\d+[.,]\d{2}$/.test(priceTrimmed)) {
-      setEditError(
-          "Cena musi mieć dokładnie 2 cyfry po przecinku (np. 39,00 lub 39.00).",
-      );
+      setEditError(t("admin.errDishPriceFormat"));
       return;
     }
 
     const parsedPrice = Number(priceTrimmed.replace(",", "."));
     if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
-      setEditError("Podaj poprawną cenę większą od 0.");
+      setEditError(t("admin.errDishPricePositive"));
       return;
     }
 
     const descTrimmed = String(editDraft.description || "").trim();
     if (!descTrimmed) {
-      setEditError("Podaj opis posiłku.");
+      setEditError(t("admin.errDishDesc"));
       return;
     }
 
@@ -452,9 +467,9 @@ function DishesManagerTab({ token, onClose }) {
         body: JSON.stringify(payload),
       });
 
-      const data = await parseJsonResponse(res);
+      const data = await parseJsonResponse(res, t);
       const selectedCat = categories.find(
-          (c) => Number(c.id) === Number(editDraft.categoryId),
+        (c) => Number(c.id) === Number(editDraft.categoryId),
       );
 
       const mergedDish = {
@@ -463,30 +478,31 @@ function DishesManagerTab({ token, onClose }) {
         name: data.dish?.name ?? nameTrimmed,
         category_id: data.dish?.category_id ?? Number(editDraft.categoryId),
         category_name:
-            data.dish?.category_name ?? selectedCat?.name ?? dish.category_name,
+          data.dish?.category_name ?? selectedCat?.name ?? dish.category_name,
         display_order:
-            data.dish?.display_order ??
-            selectedCat?.display_order ??
-            dish.display_order,
+          data.dish?.display_order ??
+          selectedCat?.display_order ??
+          dish.display_order,
         price: Number(data.dish?.price ?? parsedPrice).toFixed(2),
         description: data.dish?.description ?? descTrimmed,
         tag:
-            data.dish && "tag" in data.dish
-                ? data.dish.tag
-                : String(editDraft.tag || "").trim() || null,
+          data.dish && "tag" in data.dish
+            ? data.dish.tag
+            : String(editDraft.tag || "").trim() || null,
         image_url: data.dish?.image_url ?? dish.image_url,
       };
 
       setDishes((prev) =>
-          sortDishesList(prev.map((d) => (d.id === dish.id ? mergedDish : d))),
+        sortDishesList(prev.map((d) => (d.id === dish.id ? mergedDish : d))),
       );
+      ensureDynamicDishesTranslated([mergedDish]);
       setEditingId(null);
       setSuccessMsg(
-          data.message || `Zapisano zmiany dla posiłku „${mergedDish.name}”.`,
+        t("admin.editSaveSuccess", { name: mergedDish.name }),
       );
       window.dispatchEvent(new Event("dishes-updated"));
     } catch (err) {
-      setEditError(err.message || "Nie udało się zapisać zmian posiłku.");
+      setEditError(err.message || t("admin.editSaveError"));
     } finally {
       setSavingId(null);
     }
@@ -503,13 +519,13 @@ function DishesManagerTab({ token, onClose }) {
     }
 
     if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      setError("Wybierz plik graficzny w formacie JPG, PNG, WEBP lub AVIF.");
+      setError(t("admin.invalidImageFormat"));
       e.target.value = "";
       return;
     }
 
     if (file.size > 6 * 1024 * 1024) {
-      setError("Maksymalny rozmiar zdjęcia to 6 MB.");
+      setError(t("admin.maxImageSize"));
       e.target.value = "";
       return;
     }
@@ -522,7 +538,7 @@ function DishesManagerTab({ token, onClose }) {
       }
     };
     reader.onerror = () => {
-      setError("Nie udało się odczytać wybranego pliku.");
+      setError(t("admin.fileReadError"));
     };
     reader.readAsDataURL(file);
   };
@@ -546,19 +562,17 @@ function DishesManagerTab({ token, onClose }) {
 
     const priceTrimmed = String(newPrice || "").trim();
     if (!/^\d+[.,]\d{2}$/.test(priceTrimmed)) {
-      setError(
-          "Cena musi mieć dokładnie 2 cyfry po przecinku (np. 39,00 lub 39.00).",
-      );
+      setError(t("admin.errDishPriceFormat"));
       return;
     }
 
     if (!String(newDescription || "").trim()) {
-      setError("Podaj opis posiłku.");
+      setError(t("admin.errDishDesc"));
       return;
     }
 
     if (!newImageData) {
-      setError("Wybierz zdjęcie posiłku z komputera.");
+      setError(t("admin.errDishImage"));
       return;
     }
 
@@ -581,9 +595,10 @@ function DishesManagerTab({ token, onClose }) {
         }),
       });
 
-      const data = await parseJsonResponse(res);
+      const data = await parseJsonResponse(res, t);
       if (data.dish) {
         setDishes((prev) => sortDishesList([...prev, data.dish]));
+        ensureDynamicDishesTranslated([data.dish]);
       }
 
       setNewName("");
@@ -591,10 +606,10 @@ function DishesManagerTab({ token, onClose }) {
       setNewDescription("");
       setNewTag("");
       clearSelectedImage();
-      setSuccessMsg(data.message || "Dodano nowy posiłek do bazy danych.");
+      setSuccessMsg(t("admin.addSuccess"));
       window.dispatchEvent(new Event("dishes-updated"));
     } catch (err) {
-      setError(err.message || "Nie udało się dodać posiłku.");
+      setError(err.message || t("admin.addError"));
     } finally {
       setAddingDish(false);
     }
@@ -613,572 +628,585 @@ function DishesManagerTab({ token, onClose }) {
         },
       });
 
-      const data = await parseJsonResponse(res);
+      await parseJsonResponse(res, t);
       setDishes((prev) => prev.filter((d) => d.id !== dishId));
       if (editingId === dishId) {
         setEditingId(null);
       }
       setConfirmDeleteId(null);
-      setSuccessMsg(data.message || "Posiłek został usunięty z bazy.");
+      setSuccessMsg(t("admin.deleteSuccess"));
       window.dispatchEvent(new Event("dishes-updated"));
     } catch (err) {
-      setError(err.message || "Nie udało się usunąć posiłku.");
+      setError(err.message || t("admin.deleteError"));
     } finally {
       setDeletingId(null);
     }
   };
 
+  const currencyLabel = t("common.currency");
+
   return (
-      <div className="admin-dishes">
-        <div
-            className="cart-planning__toggle"
-            style={{ marginBottom: "1rem" }}
+    <div className="admin-dishes">
+      <div
+        className="cart-planning__toggle"
+        style={{ marginBottom: "1rem" }}
+      >
+        <button
+          type="button"
+          className={`toggle-btn ${menuScope === "regular" ? "active" : ""}`}
+          onClick={() => handleScopeChange("regular")}
         >
-          <button
-              type="button"
-              className={`toggle-btn ${menuScope === "regular" ? "active" : ""}`}
-              onClick={() => handleScopeChange("regular")}
-          >
-            Menu zwykłe
-          </button>
-          <button
-              type="button"
-              className={`toggle-btn ${menuScope === "kids" ? "active" : ""}`}
-              onClick={() => handleScopeChange("kids")}
-          >
-            Menu dziecięce
-          </button>
-        </div>
+          {t("admin.regularScope")}
+        </button>
+        <button
+          type="button"
+          className={`toggle-btn ${menuScope === "kids" ? "active" : ""}`}
+          onClick={() => handleScopeChange("kids")}
+        >
+          {t("admin.kidsScope")}
+        </button>
+      </div>
 
-        {loading ? (
-            <p className="admin-settings-modal__loading">
-              Pobieranie posiłków i kategorii z bazy...
-            </p>
-        ) : (
-            <>
-              {/* FORMULARZ DODAWANIA NOWEGO POSIŁKU */}
-              <form onSubmit={handleAddDish} className="admin-dishes__add-box">
-                <h3 className="admin-dishes__section-title">
-                  {menuScope === "kids"
-                      ? "Dodaj nowy posiłek (Menu dziecięce)"
-                      : "Dodaj nowy posiłek"}
-                </h3>
+      {loading ? (
+        <p className="admin-settings-modal__loading">
+          {t("admin.dishesLoading")}
+        </p>
+      ) : (
+        <>
+          {/* FORMULARZ DODAWANIA NOWEGO POSIŁKU */}
+          <form onSubmit={handleAddDish} className="admin-dishes__add-box">
+            <h3 className="admin-dishes__section-title">
+              {menuScope === "kids"
+                ? t("admin.addSectionKids")
+                : t("admin.addSectionRegular")}
+            </h3>
 
-                <div className="admin-dishes__grid-2">
-                  <div className="cart-planning__group">
-                    <label htmlFor="admin-dish-name">Nazwa posiłku *</label>
-                    <input
-                        id="admin-dish-name"
-                        type="text"
-                        placeholder=""
-                        value={newName}
-                        onChange={(e) => setNewName(e.target.value)}
-                        maxLength={100}
-                        required
+            <div className="admin-dishes__grid-2">
+              <div className="cart-planning__group">
+                <label htmlFor="admin-dish-name">
+                  {t("admin.dishNameLabel")}
+                </label>
+                <input
+                  id="admin-dish-name"
+                  type="text"
+                  placeholder=""
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  maxLength={100}
+                  required
+                />
+              </div>
+
+              <div className="cart-planning__group">
+                <label htmlFor="admin-dish-cat">
+                  {t("admin.categoryLabel")}
+                </label>
+                <select
+                  id="admin-dish-cat"
+                  value={newCategoryId}
+                  onChange={(e) => setNewCategoryId(e.target.value)}
+                  required
+                >
+                  {categories.length === 0 && (
+                    <option value="">{t("admin.noCategories")}</option>
+                  )}
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {translateCategoryName(cat.name, t)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="admin-dishes__grid-2">
+              <div className="cart-planning__group">
+                <label htmlFor="admin-dish-price">
+                  {t("admin.priceLabel")}
+                </label>
+                <input
+                  id="admin-dish-price"
+                  type="text"
+                  inputMode="decimal"
+                  pattern="^\d+[.,]\d{2}$"
+                  placeholder=""
+                  value={newPrice}
+                  onChange={handleNewPriceChange}
+                  required
+                />
+              </div>
+
+              <div className="cart-planning__group">
+                <label htmlFor="admin-dish-tag">{t("admin.tagLabel")}</label>
+                <input
+                  id="admin-dish-tag"
+                  type="text"
+                  placeholder=""
+                  value={newTag}
+                  onChange={(e) => setNewTag(e.target.value)}
+                  maxLength={30}
+                />
+              </div>
+            </div>
+
+            <div className="cart-planning__group">
+              <label htmlFor="admin-dish-img">
+                {t("admin.imageRequiredLabel")}
+              </label>
+              <div className="admin-dishes__upload">
+                <input
+                  ref={fileInputRef}
+                  id="admin-dish-img"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/avif"
+                  onChange={handleFileChange}
+                  className="admin-dishes__file-input"
+                />
+                <label
+                  htmlFor="admin-dish-img"
+                  className="admin-dishes__file-btn"
+                >
+                  {t("admin.chooseFile")}
+                </label>
+
+                {newImageData ? (
+                  <div className="admin-dishes__preview">
+                    <img
+                      src={newImageData}
+                      alt={t("admin.dishPreviewAlt")}
+                      className="admin-dishes__preview-img"
                     />
-                  </div>
-
-                  <div className="cart-planning__group">
-                    <label htmlFor="admin-dish-cat">Kategoria *</label>
-                    <select
-                        id="admin-dish-cat"
-                        value={newCategoryId}
-                        onChange={(e) => setNewCategoryId(e.target.value)}
-                        required
+                    <span
+                      className="admin-dishes__file-name"
+                      title={newImageName}
                     >
-                      {categories.length === 0 && (
-                          <option value="">Brak kategorii (zrestartuj serwer)</option>
-                      )}
-                      {categories.map((cat) => (
-                          <option key={cat.id} value={cat.id}>
-                            {cat.name}
-                          </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="admin-dishes__grid-2">
-                  <div className="cart-planning__group">
-                    <label htmlFor="admin-dish-price">Cena (zł) *</label>
-                    <input
-                        id="admin-dish-price"
-                        type="text"
-                        inputMode="decimal"
-                        pattern="^\d+[.,]\d{2}$"
-                        placeholder=""
-                        value={newPrice}
-                        onChange={handleNewPriceChange}
-                        required
-                    />
-                  </div>
-
-                  <div className="cart-planning__group">
-                    <label htmlFor="admin-dish-tag">Tag (opcjonalnie)</label>
-                    <input
-                        id="admin-dish-tag"
-                        type="text"
-                        placeholder=""
-                        value={newTag}
-                        onChange={(e) => setNewTag(e.target.value)}
-                        maxLength={30}
-                    />
-                  </div>
-                </div>
-
-                <div className="cart-planning__group">
-                  <label htmlFor="admin-dish-img">Zdjęcie *</label>
-                  <div className="admin-dishes__upload">
-                    <input
-                        ref={fileInputRef}
-                        id="admin-dish-img"
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,image/avif"
-                        onChange={handleFileChange}
-                        className="admin-dishes__file-input"
-                    />
-                    <label
-                        htmlFor="admin-dish-img"
-                        className="admin-dishes__file-btn"
-                    >
-                      Wybierz plik...
-                    </label>
-
-                    {newImageData ? (
-                        <div className="admin-dishes__preview">
-                          <img
-                              src={newImageData}
-                              alt="Podgląd posiłku"
-                              className="admin-dishes__preview-img"
-                          />
-                          <span
-                              className="admin-dishes__file-name"
-                              title={newImageName}
-                          >
                       {newImageName}
                     </span>
+                    <button
+                      type="button"
+                      className="admin-dishes__file-clear"
+                      onClick={clearSelectedImage}
+                      aria-label={t("admin.clearImageAria")}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ) : (
+                  <span className="admin-dishes__file-hint">
+                    JPG, PNG, WEBP, AVIF
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div
+              className="cart-planning__group"
+              style={{ marginBottom: "0.75rem" }}
+            >
+              <label htmlFor="admin-dish-desc">{t("admin.descLabel")}</label>
+              <input
+                id="admin-dish-desc"
+                type="text"
+                placeholder=""
+                value={newDescription}
+                onChange={(e) => setNewDescription(e.target.value)}
+                required
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="cart-sidebar__submit-btn admin-dishes__add-btn"
+              disabled={addingDish || categories.length === 0}
+            >
+              {addingDish ? t("admin.adding") : t("admin.addBtn")}
+            </button>
+          </form>
+
+          {error && <p className="cart-planning__error">{error}</p>}
+          {successMsg && (
+            <p className="admin-settings-modal__success">{successMsg}</p>
+          )}
+
+          {/* LISTA ISTNIEJĄCYCH POSIŁKÓW (PEŁNA EDYCJA + USUWANIE) */}
+          <h3
+            className="admin-dishes__section-title"
+            style={{ marginTop: "1.25rem" }}
+          >
+            {menuScope === "kids"
+              ? t("admin.listHeadingKids", { count: dishes.length })
+              : t("admin.listHeadingRegular", { count: dishes.length })}
+          </h3>
+
+          <div className="admin-dishes__list">
+            {dishes.map((dish) => {
+              const isEditing = editingId === dish.id;
+              const isConfirming = confirmDeleteId === dish.id;
+              const previewSrc = isEditing
+                ? editDraft.imageData || dish.image_url
+                : dish.image_url;
+
+              return (
+                <div
+                  key={dish.id}
+                  className={`admin-dish-card ${isEditing ? "is-editing" : ""}`}
+                >
+                  <div className="admin-dish-row">
+                    <div className="admin-dish-row__lead">
+                      {dish.image_url && (
+                        <img
+                          src={dish.image_url}
+                          alt={translateDishName(dish.name)}
+                          className="admin-dish-row__thumb"
+                        />
+                      )}
+                      <div className="admin-dish-row__info">
+                        <div className="admin-dish-row__title-line">
+                          <strong className="admin-dish-row__name">
+                            {translateDishName(dish.name)}
+                          </strong>
+                          {dish.tag && (
+                            <span className="admin-dish-row__tag">
+                              {translateTag(dish.tag, t)}
+                            </span>
+                          )}
+                        </div>
+                        <span className="admin-dish-row__cat">
+                          {translateCategoryName(dish.category_name, t)} ·{" "}
+                          {Number(dish.price).toFixed(2)} {currencyLabel}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="admin-dish-row__controls">
+                      <button
+                        type="button"
+                        className={`admin-dish-row__edit-btn ${isEditing ? "is-active" : ""}`}
+                        onClick={() => openEditDish(dish)}
+                      >
+                        {isEditing ? t("common.close") : t("common.edit")}
+                      </button>
+
+                      {isConfirming ? (
+                        <div className="admin-dish-row__confirm">
                           <button
-                              type="button"
-                              className="admin-dishes__file-clear"
-                              onClick={clearSelectedImage}
-                              aria-label="Usuń wybrane zdjęcie"
+                            type="button"
+                            className="admin-dish-row__delete-confirm"
+                            disabled={deletingId === dish.id}
+                            onClick={() => handleDeleteDish(dish.id)}
+                          >
+                            {deletingId === dish.id
+                              ? "..."
+                              : t("common.confirm")}
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-dish-row__delete-cancel"
+                            disabled={deletingId === dish.id}
+                            onClick={() => setConfirmDeleteId(null)}
+                            aria-label={t("admin.cancelDeleteAria")}
                           >
                             ×
                           </button>
                         </div>
-                    ) : (
-                        <span className="admin-dishes__file-hint">
-                    JPG, PNG, WEBP, AVIF
-                  </span>
-                    )}
+                      ) : (
+                        <button
+                          type="button"
+                          className="admin-dish-row__delete-btn"
+                          onClick={() => {
+                            if (isEditing) setEditingId(null);
+                            setConfirmDeleteId(dish.id);
+                          }}
+                        >
+                          {t("common.delete")}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
 
-                <div
-                    className="cart-planning__group"
-                    style={{ marginBottom: "0.75rem" }}
-                >
-                  <label htmlFor="admin-dish-desc">Opis posiłku *</label>
-                  <input
-                      id="admin-dish-desc"
-                      type="text"
-                      placeholder=""
-                      value={newDescription}
-                      onChange={(e) => setNewDescription(e.target.value)}
-                      required
-                  />
-                </div>
+                  {isEditing && (
+                    <form
+                      className="admin-dish-edit"
+                      onSubmit={(e) => handleEditSave(e, dish)}
+                    >
+                      <div className="admin-dishes__grid-2">
+                        <div className="cart-planning__group">
+                          <label htmlFor={`edit-dish-name-${dish.id}`}>
+                            {t("admin.dishNameLabel")}
+                          </label>
+                          <input
+                            id={`edit-dish-name-${dish.id}`}
+                            type="text"
+                            placeholder=""
+                            value={editDraft.name}
+                            onChange={(e) =>
+                              setEditDraft((prev) => ({
+                                ...prev,
+                                name: e.target.value,
+                              }))
+                            }
+                            maxLength={100}
+                            required
+                          />
+                        </div>
 
-                <button
-                    type="submit"
-                    className="cart-sidebar__submit-btn admin-dishes__add-btn"
-                    disabled={addingDish || categories.length === 0}
-                >
-                  {addingDish ? "Dodawanie..." : "+ Dodaj posiłek"}
-                </button>
-              </form>
+                        <div className="cart-planning__group">
+                          <label htmlFor={`edit-dish-cat-${dish.id}`}>
+                            {t("admin.categoryLabel")}
+                          </label>
+                          <select
+                            id={`edit-dish-cat-${dish.id}`}
+                            value={editDraft.categoryId}
+                            onChange={(e) =>
+                              setEditDraft((prev) => ({
+                                ...prev,
+                                categoryId: e.target.value,
+                              }))
+                            }
+                            required
+                          >
+                            {categories.map((cat) => (
+                              <option key={cat.id} value={cat.id}>
+                                {translateCategoryName(cat.name, t)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
 
-              {error && <p className="cart-planning__error">{error}</p>}
-              {successMsg && (
-                  <p className="admin-settings-modal__success">{successMsg}</p>
-              )}
+                      <div className="admin-dishes__grid-2">
+                        <div className="cart-planning__group">
+                          <label htmlFor={`edit-dish-price-${dish.id}`}>
+                            {t("admin.priceLabel")}
+                          </label>
+                          <input
+                            id={`edit-dish-price-${dish.id}`}
+                            type="text"
+                            inputMode="decimal"
+                            pattern="^\d+[.,]\d{2}$"
+                            placeholder=""
+                            value={editDraft.price}
+                            onChange={(e) =>
+                              setEditDraft((prev) => ({
+                                ...prev,
+                                price: formatPriceInputValue(e.target.value),
+                              }))
+                            }
+                            required
+                          />
+                        </div>
 
-              {/* LISTA ISTNIEJĄCYCH POSIŁKÓW (PEŁNA EDYCJA + USUWANIE) */}
-              <h3
-                  className="admin-dishes__section-title"
-                  style={{ marginTop: "1.25rem" }}
-              >
-                {menuScope === "kids"
-                    ? `Posiłki w menu dziecięcym (${dishes.length})`
-                    : `Posiłki w karcie (${dishes.length})`}
-              </h3>
+                        <div className="cart-planning__group">
+                          <label htmlFor={`edit-dish-tag-${dish.id}`}>
+                            {t("admin.tagLabel")}
+                          </label>
+                          <input
+                            id={`edit-dish-tag-${dish.id}`}
+                            type="text"
+                            placeholder=""
+                            value={editDraft.tag}
+                            onChange={(e) =>
+                              setEditDraft((prev) => ({
+                                ...prev,
+                                tag: e.target.value,
+                              }))
+                            }
+                            maxLength={30}
+                          />
+                        </div>
+                      </div>
 
-              <div className="admin-dishes__list">
-                {dishes.map((dish) => {
-                  const isEditing = editingId === dish.id;
-                  const isConfirming = confirmDeleteId === dish.id;
-                  const previewSrc = isEditing
-                      ? editDraft.imageData || dish.image_url
-                      : dish.image_url;
+                      <div className="cart-planning__group">
+                        <label htmlFor={`edit-dish-img-${dish.id}`}>
+                          {t("admin.imageLabel")}
+                        </label>
+                        <div className="admin-dishes__upload">
+                          <input
+                            ref={editFileInputRef}
+                            id={`edit-dish-img-${dish.id}`}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,image/avif"
+                            onChange={handleEditFileChange}
+                            className="admin-dishes__file-input"
+                          />
+                          <label
+                            htmlFor={`edit-dish-img-${dish.id}`}
+                            className="admin-dishes__file-btn"
+                          >
+                            {t("admin.changeFile")}
+                          </label>
 
-                  return (
-                      <div
-                          key={dish.id}
-                          className={`admin-dish-card ${isEditing ? "is-editing" : ""}`}
-                      >
-                        <div className="admin-dish-row">
-                          <div className="admin-dish-row__lead">
-                            {dish.image_url && (
-                                <img
-                                    src={dish.image_url}
-                                    alt={dish.name}
-                                    className="admin-dish-row__thumb"
-                                />
+                          <div className="admin-dishes__preview">
+                            {previewSrc && (
+                              <img
+                                src={previewSrc}
+                                alt={t("admin.dishPreviewAlt")}
+                                className="admin-dishes__preview-img"
+                              />
                             )}
-                            <div className="admin-dish-row__info">
-                              <div className="admin-dish-row__title-line">
-                                <strong className="admin-dish-row__name">
-                                  {dish.name}
-                                </strong>
-                                {dish.tag && (
-                                    <span className="admin-dish-row__tag">
-                              {dish.tag}
-                            </span>
-                                )}
-                              </div>
-                              <span className="admin-dish-row__cat">
-                          {dish.category_name} · {Number(dish.price).toFixed(2)}{" "}
-                                zł
-                        </span>
-                            </div>
-                          </div>
-
-                          <div className="admin-dish-row__controls">
-                            <button
-                                type="button"
-                                className={`admin-dish-row__edit-btn ${isEditing ? "is-active" : ""}`}
-                                onClick={() => openEditDish(dish)}
+                            <span
+                              className="admin-dishes__file-name"
+                              title={editDraft.imageName || dish.image_url || ""}
                             >
-                              {isEditing ? "Zamknij" : "Edytuj"}
-                            </button>
-
-                            {isConfirming ? (
-                                <div className="admin-dish-row__confirm">
-                                  <button
-                                      type="button"
-                                      className="admin-dish-row__delete-confirm"
-                                      disabled={deletingId === dish.id}
-                                      onClick={() => handleDeleteDish(dish.id)}
-                                  >
-                                    {deletingId === dish.id ? "..." : "Potwierdź"}
-                                  </button>
-                                  <button
-                                      type="button"
-                                      className="admin-dish-row__delete-cancel"
-                                      disabled={deletingId === dish.id}
-                                      onClick={() => setConfirmDeleteId(null)}
-                                      aria-label="Anuluj usuwanie"
-                                  >
-                                    ×
-                                  </button>
-                                </div>
-                            ) : (
-                                <button
-                                    type="button"
-                                    className="admin-dish-row__delete-btn"
-                                    onClick={() => {
-                                      if (isEditing) setEditingId(null);
-                                      setConfirmDeleteId(dish.id);
-                                    }}
-                                >
-                                  Usuń
-                                </button>
+                              {editDraft.imageData
+                                ? editDraft.imageName
+                                : t("admin.currentImage")}
+                            </span>
+                            {editDraft.imageData && (
+                              <button
+                                type="button"
+                                className="admin-dishes__file-clear"
+                                onClick={clearEditImage}
+                                aria-label={t("admin.restoreImageAria")}
+                                title={t("admin.restoreImageAria")}
+                              >
+                                ×
+                              </button>
                             )}
                           </div>
                         </div>
-
-                        {isEditing && (
-                            <form
-                                className="admin-dish-edit"
-                                onSubmit={(e) => handleEditSave(e, dish)}
-                            >
-                              <div className="admin-dishes__grid-2">
-                                <div className="cart-planning__group">
-                                  <label htmlFor={`edit-dish-name-${dish.id}`}>
-                                    Nazwa posiłku *
-                                  </label>
-                                  <input
-                                      id={`edit-dish-name-${dish.id}`}
-                                      type="text"
-                                      placeholder=""
-                                      value={editDraft.name}
-                                      onChange={(e) =>
-                                          setEditDraft((prev) => ({
-                                            ...prev,
-                                            name: e.target.value,
-                                          }))
-                                      }
-                                      maxLength={100}
-                                      required
-                                  />
-                                </div>
-
-                                <div className="cart-planning__group">
-                                  <label htmlFor={`edit-dish-cat-${dish.id}`}>
-                                    Kategoria *
-                                  </label>
-                                  <select
-                                      id={`edit-dish-cat-${dish.id}`}
-                                      value={editDraft.categoryId}
-                                      onChange={(e) =>
-                                          setEditDraft((prev) => ({
-                                            ...prev,
-                                            categoryId: e.target.value,
-                                          }))
-                                      }
-                                      required
-                                  >
-                                    {categories.map((cat) => (
-                                        <option key={cat.id} value={cat.id}>
-                                          {cat.name}
-                                        </option>
-                                    ))}
-                                  </select>
-                                </div>
-                              </div>
-
-                              <div className="admin-dishes__grid-2">
-                                <div className="cart-planning__group">
-                                  <label htmlFor={`edit-dish-price-${dish.id}`}>
-                                    Cena (zł) *
-                                  </label>
-                                  <input
-                                      id={`edit-dish-price-${dish.id}`}
-                                      type="text"
-                                      inputMode="decimal"
-                                      pattern="^\d+[.,]\d{2}$"
-                                      placeholder=""
-                                      value={editDraft.price}
-                                      onChange={(e) =>
-                                          setEditDraft((prev) => ({
-                                            ...prev,
-                                            price: formatPriceInputValue(e.target.value),
-                                          }))
-                                      }
-                                      required
-                                  />
-                                </div>
-
-                                <div className="cart-planning__group">
-                                  <label htmlFor={`edit-dish-tag-${dish.id}`}>
-                                    Tag (opcjonalnie)
-                                  </label>
-                                  <input
-                                      id={`edit-dish-tag-${dish.id}`}
-                                      type="text"
-                                      placeholder=""
-                                      value={editDraft.tag}
-                                      onChange={(e) =>
-                                          setEditDraft((prev) => ({
-                                            ...prev,
-                                            tag: e.target.value,
-                                          }))
-                                      }
-                                      maxLength={30}
-                                  />
-                                </div>
-                              </div>
-
-                              <div className="cart-planning__group">
-                                <label htmlFor={`edit-dish-img-${dish.id}`}>
-                                  Zdjęcie
-                                </label>
-                                <div className="admin-dishes__upload">
-                                  <input
-                                      ref={editFileInputRef}
-                                      id={`edit-dish-img-${dish.id}`}
-                                      type="file"
-                                      accept="image/jpeg,image/png,image/webp,image/avif"
-                                      onChange={handleEditFileChange}
-                                      className="admin-dishes__file-input"
-                                  />
-                                  <label
-                                      htmlFor={`edit-dish-img-${dish.id}`}
-                                      className="admin-dishes__file-btn"
-                                  >
-                                    Zmień plik...
-                                  </label>
-
-                                  <div className="admin-dishes__preview">
-                                    {previewSrc && (
-                                        <img
-                                            src={previewSrc}
-                                            alt="Podgląd posiłku"
-                                            className="admin-dishes__preview-img"
-                                        />
-                                    )}
-                                    <span
-                                        className="admin-dishes__file-name"
-                                        title={editDraft.imageName || dish.image_url || ""}
-                                    >
-                              {editDraft.imageData
-                                  ? editDraft.imageName
-                                  : "Obecne zdjęcie"}
-                            </span>
-                                    {editDraft.imageData && (
-                                        <button
-                                            type="button"
-                                            className="admin-dishes__file-clear"
-                                            onClick={clearEditImage}
-                                            aria-label="Przywróć poprzednie zdjęcie"
-                                            title="Przywróć poprzednie zdjęcie"
-                                        >
-                                          ×
-                                        </button>
-                                    )}
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div
-                                  className="cart-planning__group"
-                                  style={{ marginBottom: "0.75rem" }}
-                              >
-                                <label htmlFor={`edit-dish-desc-${dish.id}`}>
-                                  Opis posiłku *
-                                </label>
-                                <input
-                                    id={`edit-dish-desc-${dish.id}`}
-                                    type="text"
-                                    placeholder=""
-                                    value={editDraft.description}
-                                    onChange={(e) =>
-                                        setEditDraft((prev) => ({
-                                          ...prev,
-                                          description: e.target.value,
-                                        }))
-                                    }
-                                    required
-                                />
-                              </div>
-
-                              {editError && (
-                                  <p
-                                      className="cart-planning__error"
-                                      style={{ marginBottom: "0.65rem" }}
-                                  >
-                                    {editError}
-                                  </p>
-                              )}
-
-                              <div className="admin-dish-edit__actions">
-                                <button
-                                    type="button"
-                                    className="admin-settings-modal__cancel admin-dish-edit__cancel"
-                                    onClick={cancelEditDish}
-                                    disabled={savingId === dish.id}
-                                >
-                                  Anuluj
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="cart-sidebar__submit-btn admin-dishes__add-btn admin-dish-edit__save"
-                                    disabled={savingId === dish.id}
-                                >
-                                  {savingId === dish.id
-                                      ? "Zapisywanie..."
-                                      : "Zapisz zmiany"}
-                                </button>
-                              </div>
-                            </form>
-                        )}
                       </div>
-                  );
-                })}
-              </div>
-            </>
-        )}
 
-        <div className="admin-settings-modal__actions">
-          <button
-              type="button"
-              className="admin-settings-modal__cancel"
-              onClick={onClose}
-          >
-            Zamknij
-          </button>
-        </div>
+                      <div
+                        className="cart-planning__group"
+                        style={{ marginBottom: "0.75rem" }}
+                      >
+                        <label htmlFor={`edit-dish-desc-${dish.id}`}>
+                          {t("admin.descLabel")}
+                        </label>
+                        <input
+                          id={`edit-dish-desc-${dish.id}`}
+                          type="text"
+                          placeholder=""
+                          value={editDraft.description}
+                          onChange={(e) =>
+                            setEditDraft((prev) => ({
+                              ...prev,
+                              description: e.target.value,
+                            }))
+                          }
+                          required
+                        />
+                      </div>
+
+                      {editError && (
+                        <p
+                          className="cart-planning__error"
+                          style={{ marginBottom: "0.65rem" }}
+                        >
+                          {editError}
+                        </p>
+                      )}
+
+                      <div className="admin-dish-edit__actions">
+                        <button
+                          type="button"
+                          className="admin-settings-modal__cancel admin-dish-edit__cancel"
+                          onClick={cancelEditDish}
+                          disabled={savingId === dish.id}
+                        >
+                          {t("common.cancel")}
+                        </button>
+                        <button
+                          type="submit"
+                          className="cart-sidebar__submit-btn admin-dishes__add-btn admin-dish-edit__save"
+                          disabled={savingId === dish.id}
+                        >
+                          {savingId === dish.id
+                            ? t("common.saving")
+                            : t("admin.saveChanges")}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      <div className="admin-settings-modal__actions">
+        <button
+          type="button"
+          className="admin-settings-modal__cancel"
+          onClick={onClose}
+        >
+          {t("common.close")}
+        </button>
       </div>
+    </div>
   );
 }
 
 function AdminSettingsDialog({ token, onClose }) {
+  const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState("hours"); // 'hours' | 'dishes'
 
   return (
-      <div className="cart-overlay admin-modal-overlay" onClick={onClose}>
+    <div className="cart-overlay admin-modal-overlay" onClick={onClose}>
+      <div
+        className={`admin-settings-modal ${activeTab === "dishes" ? "admin-settings-modal--wide" : ""}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          className="admin-settings-modal__close"
+          onClick={onClose}
+          aria-label={t("admin.closeAria")}
+        >
+          ×
+        </button>
+
+        <p className="eyebrow" style={{ marginBottom: "0.3rem" }}>
+          {t("admin.eyebrow")}
+        </p>
+        <h2 className="admin-settings-modal__title">
+          {activeTab === "hours" ? t("admin.titleHours") : t("admin.titleMenu")}
+        </h2>
+
         <div
-            className={`admin-settings-modal ${activeTab === "dishes" ? "admin-settings-modal--wide" : ""}`}
-            onClick={(e) => e.stopPropagation()}
+          className="cart-planning__toggle"
+          style={{ margin: "1rem 0 1.25rem" }}
         >
           <button
-              type="button"
-              className="admin-settings-modal__close"
-              onClick={onClose}
-              aria-label="Zamknij ustawienia"
+            type="button"
+            className={`toggle-btn ${activeTab === "hours" ? "active" : ""}`}
+            onClick={() => setActiveTab("hours")}
           >
-            ×
+            {t("admin.tabHours")}
           </button>
-
-          <p className="eyebrow" style={{ marginBottom: "0.3rem" }}>
-            Panel administratora
-          </p>
-          <h2 className="admin-settings-modal__title">
-            {activeTab === "hours" ? "Godziny otwarcia" : "Zarządzanie menu"}
-          </h2>
-
-          <div
-              className="cart-planning__toggle"
-              style={{ margin: "1rem 0 1.25rem" }}
+          <button
+            type="button"
+            className={`toggle-btn ${activeTab === "dishes" ? "active" : ""}`}
+            onClick={() => setActiveTab("dishes")}
           >
-            <button
-                type="button"
-                className={`toggle-btn ${activeTab === "hours" ? "active" : ""}`}
-                onClick={() => setActiveTab("hours")}
-            >
-              Godziny otwarcia
-            </button>
-            <button
-                type="button"
-                className={`toggle-btn ${activeTab === "dishes" ? "active" : ""}`}
-                onClick={() => setActiveTab("dishes")}
-            >
-              Menu
-            </button>
-          </div>
-
-          <hr style={{ margin: "0 0 18px" }} />
-
-          {activeTab === "hours" ? (
-              <OpeningHoursTab token={token} onClose={onClose} />
-          ) : (
-              <DishesManagerTab token={token} onClose={onClose} />
-          )}
+            {t("admin.tabMenu")}
+          </button>
         </div>
+
+        <hr style={{ margin: "0 0 18px" }} />
+
+        {activeTab === "hours" ? (
+          <OpeningHoursTab token={token} onClose={onClose} />
+        ) : (
+          <DishesManagerTab token={token} onClose={onClose} />
+        )}
       </div>
+    </div>
   );
 }
 
 export default function AdminSettingsModal() {
   const { token, isAdmin, isAdminSettingsOpen, setIsAdminSettingsOpen } =
-      useAuth();
+    useAuth();
 
   if (!isAdminSettingsOpen || !isAdmin) return null;
 
   return (
-      <AdminSettingsDialog
-          token={token}
-          onClose={() => setIsAdminSettingsOpen(false)}
-      />
+    <AdminSettingsDialog
+      token={token}
+      onClose={() => setIsAdminSettingsOpen(false)}
+    />
   );
 }

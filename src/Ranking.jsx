@@ -1,6 +1,15 @@
 import { useState, useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useCart } from "./CartContext";
 import { useAuth } from "./AuthContext";
+import {
+  translateCategoryName,
+  translateDishName,
+  translateDishDescription,
+  translateReviewComment,
+  ensureDynamicDishesTranslated,
+  ensureDynamicReviewsTranslated,
+} from "./i18n";
 
 const API_URL = "http://localhost:4000";
 
@@ -22,6 +31,7 @@ function getEffectivePrice(dish) {
 }
 
 export default function Ranking() {
+  const { t, i18n } = useTranslation();
   const [dishes, setDishes] = useState([]);
   const [allReviews, setAllReviews] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState("Wszystkie");
@@ -33,10 +43,10 @@ export default function Ranking() {
   const auth = useAuth();
   const currentUser = auth?.user || null;
   const token =
-      auth?.token ||
-      localStorage.getItem("restauracja_token") ||
-      localStorage.getItem("token") ||
-      localStorage.getItem("authToken");
+    auth?.token ||
+    localStorage.getItem("restauracja_token") ||
+    localStorage.getItem("token") ||
+    localStorage.getItem("authToken");
 
   const [selectedDish, setSelectedDish] = useState(null);
   const [quantity, setQuantity] = useState(1);
@@ -55,15 +65,19 @@ export default function Ranking() {
         const res = await fetch(`${API_URL}/api/dishes/ranking`);
         const data = await res.json();
         if (!res.ok) {
-          throw new Error(data.error || "Nie udało się pobrać rankingu potraw.");
+          throw new Error(data.error || t("ranking.fetchError"));
         }
-        setDishes(Array.isArray(data) ? data : []);
+        const safeDishes = Array.isArray(data) ? data : [];
+        setDishes(safeDishes);
+        ensureDynamicDishesTranslated(safeDishes);
 
         try {
           const reviewsRes = await fetch(`${API_URL}/api/reviews`);
           if (reviewsRes.ok) {
             const reviewsData = await reviewsRes.json();
-            setAllReviews(Array.isArray(reviewsData) ? reviewsData : []);
+            const safeReviews = Array.isArray(reviewsData) ? reviewsData : [];
+            setAllReviews(safeReviews);
+            ensureDynamicReviewsTranslated(safeReviews);
           }
         } catch {
           setAllReviews([]);
@@ -78,19 +92,19 @@ export default function Ranking() {
     fetchRankingAndReviews();
     window.addEventListener("dishes-updated", fetchRankingAndReviews);
     return () =>
-        window.removeEventListener("dishes-updated", fetchRankingAndReviews);
-  }, []);
+      window.removeEventListener("dishes-updated", fetchRankingAndReviews);
+  }, [t]);
 
   const categories = useMemo(
-      () => ["Wszystkie", ...new Set(dishes.map((d) => d.category_name))],
-      [dishes],
+    () => ["Wszystkie", ...new Set(dishes.map((d) => d.category_name))],
+    [dishes],
   );
 
   const filteredDishes = useMemo(() => {
     return dishes.filter((dish) => {
       const matchesCat =
-          selectedCategory === "Wszystkie" ||
-          dish.category_name === selectedCategory;
+        selectedCategory === "Wszystkie" ||
+        dish.category_name === selectedCategory;
       const matchesRated = !onlyRated || Number(dish.reviews_count) > 0;
       return matchesCat && matchesRated;
     });
@@ -99,26 +113,29 @@ export default function Ranking() {
   const selectedDishReviews = useMemo(() => {
     if (!selectedDish) return [];
     return allReviews.filter(
-        (rev) => Number(rev.dish_id) === Number(selectedDish.id),
+      (rev) => Number(rev.dish_id) === Number(selectedDish.id),
     );
   }, [allReviews, selectedDish]);
 
   const userExistingReview = useMemo(() => {
     if (!selectedDish || !currentUser) return null;
     return (
-        selectedDishReviews.find(
-            (rev) =>
-                (currentUser.id && Number(rev.user_id) === Number(currentUser.id)) ||
-                (currentUser.email &&
-                    String(rev.user_email || "").toLowerCase() ===
-                    String(currentUser.email).toLowerCase()),
-        ) || null
+      selectedDishReviews.find(
+        (rev) =>
+          (currentUser.id && Number(rev.user_id) === Number(currentUser.id)) ||
+          (currentUser.email &&
+            String(rev.user_email || "").toLowerCase() ===
+              String(currentUser.email).toLowerCase()),
+      ) || null
     );
   }, [selectedDish, selectedDishReviews, currentUser]);
 
   const isAdmin =
-      currentUser?.role === "admin" &&
-      String(currentUser?.email || "").toLowerCase() === "admin@admin.com";
+    currentUser?.role === "admin" &&
+    String(currentUser?.email || "").toLowerCase() === "admin@admin.com";
+
+  const localeTag = i18n.language === "en" ? "en-GB" : "pl-PL";
+  const currencyLabel = t("common.currency");
 
   const handleOpenOrdering = (dish) => {
     setSelectedDish(dish);
@@ -133,7 +150,7 @@ export default function Ranking() {
   const handleConfirmOrder = () => {
     const unitPrice = getEffectivePrice(selectedDish);
     const isKidsDish =
-        Boolean(selectedDish.is_kids_dish) || Number(selectedDish.id) < 0;
+      Boolean(selectedDish.is_kids_dish) || Number(selectedDish.id) < 0;
 
     addToCart({
       dish_id: Math.abs(Number(selectedDish.id)),
@@ -153,44 +170,45 @@ export default function Ranking() {
     setReviewSuccess("");
 
     if (!token) {
-      setReviewError("Zaloguj się, aby wystawić ocenę.");
+      setReviewError(t("menu.loginRequiredError"));
       return;
     }
 
     if (userExistingReview) {
-      setReviewError("Możesz wystawić tylko jedną ocenę dla tego dania.");
+      setReviewError(t("menu.oneReviewOnlyError"));
       return;
     }
 
     try {
       setReviewSubmitting(true);
       const res = await fetch(
-          `${API_URL}/api/dishes/${selectedDish.id}/reviews`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({
-              rating: Number(reviewRating),
-              comment: reviewComment.trim() || null,
-            }),
+        `${API_URL}/api/dishes/${selectedDish.id}/reviews`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
           },
+          body: JSON.stringify({
+            rating: Number(reviewRating),
+            comment: reviewComment.trim() || null,
+          }),
+        },
       );
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Nie udało się zapisać opinii.");
+        throw new Error(data.error || t("menu.saveReviewError"));
       }
 
       if (data.review) {
         setAllReviews((prev) => [data.review, ...prev]);
+        ensureDynamicReviewsTranslated([data.review]);
         window.dispatchEvent(new Event("dishes-updated"));
       }
       setReviewComment("");
       setReviewRating(5);
-      setReviewSuccess(data.message || "Dziękujemy za wystawienie oceny!");
+      setReviewSuccess(t("menu.thankYouReview"));
     } catch (err) {
       setReviewError(err.message);
     } finally {
@@ -211,7 +229,7 @@ export default function Ranking() {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Nie udało się usunąć opinii.");
+        throw new Error(data.error || t("menu.deleteReviewError"));
       }
 
       setAllReviews((prev) => prev.filter((rev) => rev.id !== reviewId));
@@ -223,349 +241,362 @@ export default function Ranking() {
 
   if (loading) {
     return (
-        <main className="section">
-          <div className="container center">
-            <p>Ładowanie rankingu potraw...</p>
-          </div>
-        </main>
+      <main className="section">
+        <div className="container center">
+          <p>{t("ranking.loading")}</p>
+        </div>
+      </main>
     );
   }
 
   if (error) {
     return (
-        <main className="section">
-          <div className="container center">
-            <p className="menu__error">Błąd: {error}</p>
-          </div>
-        </main>
+      <main className="section">
+        <div className="container center">
+          <p className="menu__error">
+            {t("common.errorPrefix")}: {error}
+          </p>
+        </div>
+      </main>
     );
   }
 
   return (
-      <main className="section">
-        <div className="container">
-          <header className="center menu__header">
-            <p className="eyebrow">Ulubione przez gości</p>
-            <h2>Ranking Potraw</h2>
-            <p className="menu__intro">
-              Zestawienie najwyżej ocenianych dań w naszej restauracji na podstawie
-              opinii zalogowanych klientów.
-            </p>
-          </header>
+    <main className="section">
+      <div className="container">
+        <header className="center menu__header">
+          <p className="eyebrow">{t("ranking.eyebrow")}</p>
+          <h2>{t("ranking.title")}</h2>
+          <p className="menu__intro">{t("ranking.intro")}</p>
+        </header>
 
-          <div className="tabs">
-            {categories.map((cat) => (
-                <button
-                    key={cat}
-                    type="button"
-                    className={`tab ${selectedCategory === cat ? "is-active" : ""}`}
-                    onClick={() => setSelectedCategory(cat)}
-                >
-                  {cat}
-                </button>
-            ))}
-          </div>
-
-          <div className="ranking__controls">
-            <label className="ranking__checkbox">
-              <input
-                  type="checkbox"
-                  checked={onlyRated}
-                  onChange={(e) => setOnlyRated(e.target.checked)}
-              />
-              <span>Pokaż tylko dania z ocenami</span>
-            </label>
-          </div>
-
-          <div className="panel">
-            {filteredDishes.length === 0 ? (
-                <p className="center">Brak dań spełniających wybrane kryteria.</p>
-            ) : (
-                <ol className="ranking-list">
-                  {filteredDishes.map((dish, index) => {
-                    const rank = index + 1;
-                    const hasReviews = Number(dish.reviews_count) > 0;
-                    const isKidsDish =
-                        Boolean(dish.is_kids_dish) || Number(dish.id) < 0;
-                    const medalClass =
-                        hasReviews && rank <= 3 ? `ranking-badge--top${rank}` : "";
-
-                    return (
-                        <li
-                            key={`${isKidsDish ? "kids" : "regular"}-${dish.id}`}
-                            className="ranking-item"
-                            style={{ cursor: "pointer" }}
-                            onClick={() => handleOpenOrdering(dish)}
-                        >
-                          <div className={`ranking-badge ${medalClass}`}>
-                            #{rank}
-                          </div>
-
-                          <img
-                              src={dish.image_url}
-                              alt={dish.name}
-                              className="ranking-item__img"
-                          />
-
-                          <div className="ranking-item__info">
-                            <div className="ranking-item__top">
-                              <h3>{dish.name}</h3>
-                              <span className="tag">{dish.category_name}</span>
-                              {isKidsDish && (
-                                  <span className="tag ranking-item__kids-tag">
-                            Menu dziecięce
-                          </span>
-                              )}
-                            </div>
-                            <p className="ranking-item__desc">{dish.description}</p>
-                            <div className="ranking-item__stats">
-                              {hasReviews ? (
-                                  <span className="ranking-item__score">
-                            ★ {Number(dish.average_rating).toFixed(1)} / 5{" "}
-                                    <small>
-                              ({dish.reviews_count}{" "}
-                                      {dish.reviews_count === 1 ? "ocena" : "ocen"})
-                            </small>
-                          </span>
-                              ) : (
-                                  <span className="ranking-item__no-score">
-                            Brak ocen — kliknij, aby ocenić
-                          </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="ranking-item__actions">
-                      <span className="price">
-                        {getEffectivePrice(dish).toFixed(2)} zł
-                      </span>
-                            <button
-                                type="button"
-                                className="ranking-item__btn"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleOpenOrdering(dish);
-                                }}
-                            >
-                              Do koszyka
-                            </button>
-                          </div>
-                        </li>
-                    );
-                  })}
-                </ol>
-            )}
-          </div>
+        <div className="tabs">
+          {categories.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              className={`tab ${selectedCategory === cat ? "is-active" : ""}`}
+              onClick={() => setSelectedCategory(cat)}
+            >
+              {translateCategoryName(cat, t)}
+            </button>
+          ))}
         </div>
 
-        {selectedDish && (
-            <div
-                className="menu-modal-overlay"
-                onClick={() => setSelectedDish(null)}
-            >
-              <div
-                  className="menu-modal-content menu-modal-content--wide"
-                  onClick={(e) => e.stopPropagation()}
-              >
-                <button
-                    type="button"
-                    className="menu-modal-close"
-                    onClick={() => setSelectedDish(null)}
-                >
-                  ×
-                </button>
+        <div className="ranking__controls">
+          <label className="ranking__checkbox">
+            <input
+              type="checkbox"
+              checked={onlyRated}
+              onChange={(e) => setOnlyRated(e.target.checked)}
+            />
+            <span>{t("ranking.onlyRated")}</span>
+          </label>
+        </div>
 
-                <p className="eyebrow menu-modal__eyebrow">
-                  {Boolean(selectedDish.is_kids_dish) || Number(selectedDish.id) < 0
-                      ? "Konfiguracja zamówienia · Menu dziecięce"
-                      : "Konfiguracja zamówienia"}
-                </p>
-                <h2 className="menu-modal__title">{selectedDish.name}</h2>
-                <p className="price menu-modal__price">
-                  {(getEffectivePrice(selectedDish) * quantity).toFixed(2)} zł
-                </p>
+        <div className="panel">
+          {filteredDishes.length === 0 ? (
+            <p className="center">{t("ranking.empty")}</p>
+          ) : (
+            <ol className="ranking-list">
+              {filteredDishes.map((dish, index) => {
+                const rank = index + 1;
+                const hasReviews = Number(dish.reviews_count) > 0;
+                const isKidsDish =
+                  Boolean(dish.is_kids_dish) || Number(dish.id) < 0;
+                const medalClass =
+                  hasReviews && rank <= 3 ? `ranking-badge--top${rank}` : "";
+                const localizedName = translateDishName(dish.name);
 
-                <div className="menu-modal-group">
-                  <label>Ilość porcji:</label>
-                  <div className="quantity-selector">
-                    <button
-                        type="button"
-                        onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                    >
-                      -
-                    </button>
-                    <span>{quantity}</span>
-                    <button type="button" onClick={() => setQuantity((q) => q + 1)}>
-                      +
-                    </button>
-                  </div>
-                </div>
+                return (
+                  <li
+                    key={`${isKidsDish ? "kids" : "regular"}-${dish.id}`}
+                    className="ranking-item"
+                    style={{ cursor: "pointer" }}
+                    onClick={() => handleOpenOrdering(dish)}
+                  >
+                    <div className={`ranking-badge ${medalClass}`}>#{rank}</div>
 
-                <div className="menu-modal-group">
-                  <label htmlFor="ranking-order-notes">
-                    Uwagi do kucharza (np. bez cebuli):
-                  </label>
-                  <textarea
-                      id="ranking-order-notes"
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      placeholder="Wpisz swoje życzenia..."
-                      rows={3}
-                  />
-                </div>
+                    <img
+                      src={dish.image_url}
+                      alt={localizedName}
+                      className="ranking-item__img"
+                    />
 
-                <button
-                    type="button"
-                    className="menu-modal-submit-btn"
-                    onClick={handleConfirmOrder}
-                >
-                  Dodaj do zamówienia
-                </button>
-                <section className="menu-reviews">
-                  <div className="menu-reviews__header">
-                    <h4 className="menu-reviews__heading">
-                      Opinie klientów ({selectedDishReviews.length})
-                    </h4>
-                    <span className="menu-reviews__avg">
-                  {selectedDishReviews.length > 0
-                      ? `Średnia: ${(
-                          selectedDishReviews.reduce(
-                              (acc, r) => acc + Number(r.rating),
-                              0,
-                          ) / selectedDishReviews.length
-                      ).toFixed(1)} / 5 ★`
-                      : "Brak ocen"}
-                </span>
-                  </div>
-
-                  {token ? (
-                      userExistingReview ? (
-                          <div className="menu-reviews__guest-box">
-                    <span>
-                      Już oceniłeś to danie ({userExistingReview.rating}/5 ★) —
-                      każdy zarejestrowany użytkownik może wystawić tylko jedną
-                      ocenę dla danego dania.
-                    </span>
-                          </div>
-                      ) : (
-                          <form
-                              onSubmit={handleAddReview}
-                              className="menu-reviews__form"
-                          >
-                            <label className="menu-reviews__label">Twoja ocena:</label>
-                            <div className="menu-reviews__stars">
-                              {[1, 2, 3, 4, 5].map((star) => (
-                                  <button
-                                      key={star}
-                                      type="button"
-                                      onClick={() => setReviewRating(star)}
-                                      aria-label={`Ocena ${star} na 5`}
-                                      className={`menu-reviews__star-btn ${
-                                          star <= reviewRating ? "is-active" : ""
-                                      }`}
-                                  >
-                                    ★
-                                  </button>
-                              ))}
-                            </div>
-
-                            <textarea
-                                value={reviewComment}
-                                onChange={(e) => setReviewComment(e.target.value)}
-                                placeholder="Napisz krótką opinię o tym daniu (opcjonalnie)..."
-                                rows={2}
-                            />
-
-                            <button
-                                type="submit"
-                                className="menu-reviews__submit-btn"
-                                disabled={reviewSubmitting}
-                            >
-                              {reviewSubmitting ? "Zapisywanie..." : "Oceń"}
-                            </button>
-                          </form>
-                      )
-                  ) : (
-                      <div className="menu-reviews__guest-box">
-                        {typeof auth?.setIsAuthModalOpen === "function" ? (
-                            <button
-                                type="button"
-                                className="menu-reviews__login-link"
-                                onClick={() => {
-                                  setSelectedDish(null);
-                                  auth.setIsAuthModalOpen(true);
-                                }}
-                            >
-                              Zaloguj się lub zarejestruj, aby wystawić ocenę tej
-                              potrawie.
-                            </button>
-                        ) : (
-                            <span>
-                      Zaloguj się lub zarejestruj, aby wystawić ocenę tej
-                      potrawie.
-                    </span>
+                    <div className="ranking-item__info">
+                      <div className="ranking-item__top">
+                        <h3>{localizedName}</h3>
+                        <span className="tag">
+                          {translateCategoryName(dish.category_name, t)}
+                        </span>
+                        {isKidsDish && (
+                          <span className="tag ranking-item__kids-tag">
+                            {t("ranking.kidsBadge")}
+                          </span>
                         )}
                       </div>
-                  )}
-
-                  {reviewError && (
-                      <p className="menu-reviews__error">{reviewError}</p>
-                  )}
-                  {reviewSuccess && (
-                      <p className="menu-reviews__success">{reviewSuccess}</p>
-                  )}
-
-                  {selectedDishReviews.length === 0 ? (
-                      <p className="menu-reviews__empty">
-                        Nikt jeszcze nie ocenił tego dania. Bądź pierwszy!
+                      <p className="ranking-item__desc">
+                        {translateDishDescription(dish.description)}
                       </p>
-                  ) : (
-                      <ul className="menu-reviews__list">
-                        {selectedDishReviews.map((rev) => (
-                            <li key={rev.id} className="menu-reviews__item">
-                              <div className="menu-reviews__item-top">
-                                <div>
-                                  <strong className="menu-reviews__author">
-                                    {rev.user_name}
-                                  </strong>
-                                  <span className="menu-reviews__email">
-                            ({rev.user_email})
+                      <div className="ranking-item__stats">
+                        {hasReviews ? (
+                          <span className="ranking-item__score">
+                            ★ {Number(dish.average_rating).toFixed(1)} / 5{" "}
+                            <small>
+                              ({dish.reviews_count}{" "}
+                              {Number(dish.reviews_count) === 1
+                                ? t("ranking.reviewSingular")
+                                : t("ranking.reviewPlural")}
+                              )
+                            </small>
                           </span>
-                                </div>
-                                <span className="menu-reviews__item-stars">
-                          {"★".repeat(rev.rating)}
-                                  {"☆".repeat(5 - rev.rating)}
-                        </span>
-                              </div>
+                        ) : (
+                          <span className="ranking-item__no-score">
+                            {t("menu.noRatingsClick")}
+                          </span>
+                        )}
+                      </div>
+                    </div>
 
-                              <div className="menu-reviews__date">
-                                {new Date(rev.created_at).toLocaleString("pl-PL", {
-                                  dateStyle: "short",
-                                  timeStyle: "short",
-                                })}
-                              </div>
+                    <div className="ranking-item__actions">
+                      <span className="price">
+                        {getEffectivePrice(dish).toFixed(2)} {currencyLabel}
+                      </span>
+                      <button
+                        type="button"
+                        className="ranking-item__btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenOrdering(dish);
+                        }}
+                      >
+                        {t("ranking.addToCart")}
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </div>
+      </div>
 
-                              {rev.comment && (
-                                  <p className="menu-reviews__comment">{rev.comment}</p>
-                              )}
+      {selectedDish && (
+        <div
+          className="menu-modal-overlay"
+          onClick={() => setSelectedDish(null)}
+        >
+          <div
+            className="menu-modal-content menu-modal-content--wide"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="menu-modal-close"
+              aria-label={t("common.close")}
+              onClick={() => setSelectedDish(null)}
+            >
+              ×
+            </button>
 
-                              {isAdmin && (
-                                  <button
-                                      type="button"
-                                      className="menu-reviews__delete-btn"
-                                      onClick={() => handleDeleteReview(rev.id)}
-                                  >
-                                    Usuń opinię
-                                  </button>
-                              )}
-                            </li>
-                        ))}
-                      </ul>
-                  )}
-                </section>
+            <p className="eyebrow menu-modal__eyebrow">
+              {Boolean(selectedDish.is_kids_dish) || Number(selectedDish.id) < 0
+                ? t("menu.orderConfigKids")
+                : t("menu.orderConfig")}
+            </p>
+            <h2 className="menu-modal__title">
+              {translateDishName(selectedDish.name)}
+            </h2>
+            <p className="price menu-modal__price">
+              {(getEffectivePrice(selectedDish) * quantity).toFixed(2)}{" "}
+              {currencyLabel}
+            </p>
+
+            <div className="menu-modal-group">
+              <label>{t("menu.portionsCount")}</label>
+              <div className="quantity-selector">
+                <button
+                  type="button"
+                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                >
+                  -
+                </button>
+                <span>{quantity}</span>
+                <button type="button" onClick={() => setQuantity((q) => q + 1)}>
+                  +
+                </button>
               </div>
             </div>
-        )}
-      </main>
+
+            <div className="menu-modal-group">
+              <label htmlFor="ranking-order-notes">
+                {t("menu.chefNotesLabel")}
+              </label>
+              <textarea
+                id="ranking-order-notes"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder={t("menu.chefNotesPlaceholder")}
+                rows={3}
+              />
+            </div>
+
+            <button
+              type="button"
+              className="menu-modal-submit-btn"
+              onClick={handleConfirmOrder}
+            >
+              {t("menu.addToOrder")}
+            </button>
+            <section className="menu-reviews">
+              <div className="menu-reviews__header">
+                <h4 className="menu-reviews__heading">
+                  {t("menu.customerReviews", {
+                    count: selectedDishReviews.length,
+                  })}
+                </h4>
+                <span className="menu-reviews__avg">
+                  {selectedDishReviews.length > 0
+                    ? t("menu.averageRating", {
+                        avg: (
+                          selectedDishReviews.reduce(
+                            (acc, r) => acc + Number(r.rating),
+                            0,
+                          ) / selectedDishReviews.length
+                        ).toFixed(1),
+                      })
+                    : t("menu.noRatings")}
+                </span>
+              </div>
+
+              {token ? (
+                userExistingReview ? (
+                  <div className="menu-reviews__guest-box">
+                    <span>
+                      {t("menu.alreadyRated", {
+                        rating: userExistingReview.rating,
+                      })}
+                    </span>
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={handleAddReview}
+                    className="menu-reviews__form"
+                  >
+                    <label className="menu-reviews__label">
+                      {t("menu.yourRating")}
+                    </label>
+                    <div className="menu-reviews__stars">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => setReviewRating(star)}
+                          aria-label={t("menu.rateStarAria", { star })}
+                          className={`menu-reviews__star-btn ${
+                            star <= reviewRating ? "is-active" : ""
+                          }`}
+                        >
+                          ★
+                        </button>
+                      ))}
+                    </div>
+
+                    <textarea
+                      value={reviewComment}
+                      onChange={(e) => setReviewComment(e.target.value)}
+                      placeholder={t("menu.reviewPlaceholder")}
+                      rows={2}
+                    />
+
+                    <button
+                      type="submit"
+                      className="menu-reviews__submit-btn"
+                      disabled={reviewSubmitting}
+                    >
+                      {reviewSubmitting
+                        ? t("common.saving")
+                        : t("menu.submitReview")}
+                    </button>
+                  </form>
+                )
+              ) : (
+                <div className="menu-reviews__guest-box">
+                  {typeof auth?.setIsAuthModalOpen === "function" ? (
+                    <button
+                      type="button"
+                      className="menu-reviews__login-link"
+                      onClick={() => {
+                        setSelectedDish(null);
+                        auth.setIsAuthModalOpen(true);
+                      }}
+                    >
+                      {t("menu.loginToReview")}
+                    </button>
+                  ) : (
+                    <span>{t("menu.loginToReview")}</span>
+                  )}
+                </div>
+              )}
+
+              {reviewError && (
+                <p className="menu-reviews__error">{reviewError}</p>
+              )}
+              {reviewSuccess && (
+                <p className="menu-reviews__success">{reviewSuccess}</p>
+              )}
+
+              {selectedDishReviews.length === 0 ? (
+                <p className="menu-reviews__empty">{t("menu.noReviewsYet")}</p>
+              ) : (
+                <ul className="menu-reviews__list">
+                  {selectedDishReviews.map((rev) => (
+                    <li key={rev.id} className="menu-reviews__item">
+                      <div className="menu-reviews__item-top">
+                        <div>
+                          <strong className="menu-reviews__author">
+                            {rev.user_name}
+                          </strong>
+                          <span className="menu-reviews__email">
+                            ({rev.user_email})
+                          </span>
+                        </div>
+                        <span className="menu-reviews__item-stars">
+                          {"★".repeat(rev.rating)}
+                          {"☆".repeat(5 - rev.rating)}
+                        </span>
+                      </div>
+
+                      <div className="menu-reviews__date">
+                        {new Date(rev.created_at).toLocaleString(localeTag, {
+                          dateStyle: "short",
+                          timeStyle: "short",
+                        })}
+                      </div>
+
+                      {rev.comment && (
+                        <p className="menu-reviews__comment">
+                          {translateReviewComment(rev.comment)}
+                        </p>
+                      )}
+
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          className="menu-reviews__delete-btn"
+                          onClick={() => handleDeleteReview(rev.id)}
+                        >
+                          {t("menu.deleteReview")}
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+        </div>
+      )}
+    </main>
   );
 }

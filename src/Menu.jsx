@@ -1,6 +1,16 @@
 import { useState, useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useCart } from "./CartContext";
 import { useAuth } from "./AuthContext";
+import {
+  translateCategoryName,
+  translateTag,
+  translateDishName,
+  translateDishDescription,
+  translateReviewComment,
+  ensureDynamicDishesTranslated,
+  ensureDynamicReviewsTranslated,
+} from "./i18n";
 
 const API_URL = "http://localhost:4000";
 
@@ -28,6 +38,7 @@ function getReviewTargetId(dish, mode) {
 }
 
 export default function Menu() {
+  const { t, i18n } = useTranslation();
   const [regularDishes, setRegularDishes] = useState([]);
   const [childDishes, setChildDishes] = useState([]);
   const [allReviews, setAllReviews] = useState([]);
@@ -37,7 +48,6 @@ export default function Menu() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // PODPIĘCIE GLOBALNEGO KOSZYKA I AUTORYZACJI
   const { addToCart } = useCart();
   const auth = useAuth();
   const currentUser = auth?.user || null;
@@ -47,12 +57,10 @@ export default function Menu() {
     localStorage.getItem("token") ||
     localStorage.getItem("authToken");
 
-  // STANY MODALU KONFIGURACJI ZAMAWIANIA
   const [selectedDish, setSelectedDish] = useState(null);
   const [quantity, setQuantity] = useState(1);
   const [notes, setNotes] = useState("");
 
-  // STANY FORMULARZA OCENY POTRAWY
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState("");
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
@@ -63,15 +71,18 @@ export default function Menu() {
     const loadMenuAndReviews = async () => {
       try {
         const dishesRes = await fetch(`${API_URL}/api/dishes`);
-        if (!dishesRes.ok) throw new Error("Błąd połączenia z serwerem");
+        if (!dishesRes.ok) throw new Error(t("common.serverError"));
         const dishesData = await dishesRes.json();
-        setRegularDishes(Array.isArray(dishesData) ? dishesData : []);
+        const safeRegular = Array.isArray(dishesData) ? dishesData : [];
+        setRegularDishes(safeRegular);
 
+        let safeChild = [];
         try {
           const childRes = await fetch(`${API_URL}/api/child-dishes`);
           if (childRes.ok) {
             const childData = await childRes.json();
-            setChildDishes(Array.isArray(childData) ? childData : []);
+            safeChild = Array.isArray(childData) ? childData : [];
+            setChildDishes(safeChild);
           } else {
             setChildDishes([]);
           }
@@ -79,11 +90,15 @@ export default function Menu() {
           setChildDishes([]);
         }
 
+        ensureDynamicDishesTranslated([...safeRegular, ...safeChild]);
+
         try {
           const reviewsRes = await fetch(`${API_URL}/api/reviews`);
           if (reviewsRes.ok) {
             const reviewsData = await reviewsRes.json();
-            setAllReviews(Array.isArray(reviewsData) ? reviewsData : []);
+            const safeReviews = Array.isArray(reviewsData) ? reviewsData : [];
+            setAllReviews(safeReviews);
+            ensureDynamicReviewsTranslated(safeReviews);
           }
         } catch {
           setAllReviews([]);
@@ -99,9 +114,8 @@ export default function Menu() {
     window.addEventListener("dishes-updated", loadMenuAndReviews);
     return () =>
       window.removeEventListener("dishes-updated", loadMenuAndReviews);
-  }, []);
+  }, [t]);
 
-  // Wyliczanie średniej oceny i liczby opinii dla każdego dania
   const reviewStatsByDish = useMemo(() => {
     const grouped = {};
     for (const rev of allReviews) {
@@ -131,6 +145,9 @@ export default function Menu() {
     [modeDishes],
   );
 
+  const localeTag = i18n.language === "en" ? "en-GB" : "pl-PL";
+  const currencyLabel = t("common.currency");
+
   const displayedDishes = useMemo(() => {
     const filtered =
       activeCategory === "Wszystkie"
@@ -155,18 +172,22 @@ export default function Menu() {
           return avgB - avgA;
         }
         case "name-asc":
-          return (a.name || "").localeCompare(b.name || "", "pl", {
-            sensitivity: "base",
-          });
+          return translateDishName(a.name).localeCompare(
+            translateDishName(b.name),
+            i18n.language === "en" ? "en" : "pl",
+            { sensitivity: "base" },
+          );
         case "name-desc":
-          return (b.name || "").localeCompare(a.name || "", "pl", {
-            sensitivity: "base",
-          });
+          return translateDishName(b.name).localeCompare(
+            translateDishName(a.name),
+            i18n.language === "en" ? "en" : "pl",
+            { sensitivity: "base" },
+          );
         default:
           return 0;
       }
     });
-  }, [modeDishes, activeCategory, sortBy, reviewStatsByDish, menuMode]);
+  }, [modeDishes, activeCategory, sortBy, reviewStatsByDish, menuMode, i18n.language]);
 
   const selectedReviewTargetId = useMemo(() => {
     if (!selectedDish) return null;
@@ -180,7 +201,6 @@ export default function Menu() {
     );
   }, [allReviews, selectedReviewTargetId]);
 
-  // Sprawdzenie, czy zalogowany użytkownik już ocenił wybrane danie
   const userExistingReview = useMemo(() => {
     if (!selectedDish || !currentUser) return null;
     return (
@@ -235,12 +255,12 @@ export default function Menu() {
     setReviewSuccess("");
 
     if (!token) {
-      setReviewError("Zaloguj się, aby wystawić ocenę.");
+      setReviewError(t("menu.loginRequiredError"));
       return;
     }
 
     if (userExistingReview) {
-      setReviewError("Możesz wystawić tylko jedną ocenę dla tego dania.");
+      setReviewError(t("menu.oneReviewOnlyError"));
       return;
     }
 
@@ -263,15 +283,16 @@ export default function Menu() {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Nie udało się zapisać opinii.");
+        throw new Error(data.error || t("menu.saveReviewError"));
       }
 
       if (data.review) {
         setAllReviews((prev) => [data.review, ...prev]);
+        ensureDynamicReviewsTranslated([data.review]);
       }
       setReviewComment("");
       setReviewRating(5);
-      setReviewSuccess(data.message || "Dziękujemy za wystawienie oceny!");
+      setReviewSuccess(t("menu.thankYouReview"));
     } catch (err) {
       setReviewError(err.message);
     } finally {
@@ -292,7 +313,7 @@ export default function Menu() {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Nie udało się usunąć opinii.");
+        throw new Error(data.error || t("menu.deleteReviewError"));
       }
 
       setAllReviews((prev) => prev.filter((rev) => rev.id !== reviewId));
@@ -304,7 +325,7 @@ export default function Menu() {
   if (loading) {
     return (
       <div className="container section center">
-        <p>Ładowanie menu...</p>
+        <p>{t("menu.loading")}</p>
       </div>
     );
   }
@@ -312,7 +333,9 @@ export default function Menu() {
   if (error) {
     return (
       <div className="container section center">
-        <p className="menu__error">Błąd: {error}</p>
+        <p className="menu__error">
+          {t("common.errorPrefix")}: {error}
+        </p>
       </div>
     );
   }
@@ -325,9 +348,8 @@ export default function Menu() {
             type="button"
             role="switch"
             aria-checked={menuMode === "kids"}
-            aria-label="Przełącz kartę menu: Menu zwykłe lub Menu dziecięce"
-            className={`menu-mode-switch notranslate ${menuMode === "kids" ? "is-kids" : "is-regular"}`}
-            translate="no"
+            aria-label={t("menu.switchAria")}
+            className={`menu-mode-switch ${menuMode === "kids" ? "is-kids" : "is-regular"}`}
             onClick={() =>
               handleSwitchMode(menuMode === "regular" ? "kids" : "regular")
             }
@@ -340,7 +362,7 @@ export default function Menu() {
                 handleSwitchMode("regular");
               }}
             >
-              Menu zwykłe
+              {t("menu.regularMenu")}
             </span>
             <span
               className={`menu-mode-switch__option ${menuMode === "kids" ? "is-active" : ""}`}
@@ -349,22 +371,20 @@ export default function Menu() {
                 handleSwitchMode("kids");
               }}
             >
-              Menu dziecięce
+              {t("menu.kidsMenu")}
             </span>
           </button>
         </div>
 
         <header className="center menu__header">
           <p className="eyebrow">
-            {menuMode === "kids" ? "Dla najmłodszych gości" : "Tradycja i Smak"}
+            {menuMode === "kids" ? t("menu.eyebrowKids") : t("menu.eyebrowRegular")}
           </p>
           <h2>
-            {menuMode === "kids" ? "Karta Dań — Menu Dziecięce" : "Karta Dań"}
+            {menuMode === "kids" ? t("menu.titleKids") : t("menu.titleRegular")}
           </h2>
           <p className="menu__intro">
-            {menuMode === "kids"
-              ? "Delikatne smaki dopasowane do najmłodszych gości, przygotowywane ze świeżych produktów w tradycyjnym włoskim stylu."
-              : "Wszystkie potrawy przygotowujemy ze świeżych, lokalnych produktów według tradycyjnych włoskich receptur."}
+            {menuMode === "kids" ? t("menu.introKids") : t("menu.introRegular")}
           </p>
         </header>
 
@@ -376,14 +396,14 @@ export default function Menu() {
               className={`tab ${activeCategory === cat ? "is-active" : ""}`}
               onClick={() => setActiveCategory(cat)}
             >
-              {cat}
+              {translateCategoryName(cat, t)}
             </button>
           ))}
         </div>
 
         <div className="menu__controls">
           <label htmlFor="menu-sort" className="menu__sort-label">
-            Sortuj według:
+            {t("menu.sortBy")}
           </label>
           <select
             id="menu-sort"
@@ -391,24 +411,23 @@ export default function Menu() {
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
           >
-            <option value="default">Domyślnie (kolejność w karcie)</option>
-            <option value="price-asc">Cena: od najniższej</option>
-            <option value="price-desc">Cena: od najwyższej</option>
-            <option value="rating-desc">Ocena: od najwyższej</option>
-            <option value="name-asc">Nazwa: A–Z</option>
-            <option value="name-desc">Nazwa: Z–A</option>
+            <option value="default">{t("menu.sortDefault")}</option>
+            <option value="price-asc">{t("menu.sortPriceAsc")}</option>
+            <option value="price-desc">{t("menu.sortPriceDesc")}</option>
+            <option value="rating-desc">{t("menu.sortRatingDesc")}</option>
+            <option value="name-asc">{t("menu.sortNameAsc")}</option>
+            <option value="name-desc">{t("menu.sortNameDesc")}</option>
           </select>
         </div>
 
         <div className="panel">
           {displayedDishes.length === 0 ? (
-            <p className="center menu__empty-mode">
-              Brak pozycji w tym dziale menu.
-            </p>
+            <p className="center menu__empty-mode">{t("menu.emptySection")}</p>
           ) : (
             <ul className="dishes">
               {displayedDishes.map((dish) => {
                 const stats = reviewStatsByDish[getReviewTargetId(dish, menuMode)];
+                const localizedName = translateDishName(dish.name);
 
                 return (
                   <li
@@ -418,27 +437,29 @@ export default function Menu() {
                   >
                     <img
                       src={dish.image_url}
-                      alt={dish.name}
+                      alt={localizedName}
                       className="dish-card__img"
                     />
                     <div>
                       <div className="dish__row">
-                        <h3>{dish.name}</h3>
+                        <h3>{localizedName}</h3>
                         <div className="dish__line"></div>
                         <span className="price">
-                          {getEffectivePrice(dish).toFixed(2)} zł
+                          {getEffectivePrice(dish).toFixed(2)} {currencyLabel}
                         </span>
                       </div>
-                      <p>{dish.description}</p>
+                      <p>{translateDishDescription(dish.description)}</p>
 
                       <div className="dish__meta">
-                        {dish.tag && <span className="tag">{dish.tag}</span>}
+                        {dish.tag && (
+                          <span className="tag">{translateTag(dish.tag, t)}</span>
+                        )}
                         <span
                           className={`dish__rating-badge ${stats ? "has-reviews" : ""}`}
                         >
                           {stats
                             ? `★ ${stats.average.toFixed(1)} (${stats.count})`
-                            : "Brak ocen — kliknij, aby ocenić"}
+                            : t("menu.noRatingsClick")}
                         </span>
                       </div>
                     </div>
@@ -463,21 +484,27 @@ export default function Menu() {
             <button
               type="button"
               className="menu-modal-close"
+              aria-label={t("common.close")}
               onClick={() => setSelectedDish(null)}
             >
               ×
             </button>
 
             <p className="eyebrow menu-modal__eyebrow">
-              Konfiguracja zamówienia
+              {(selectedDish._menuMode || menuMode) === "kids"
+                ? t("menu.orderConfigKids")
+                : t("menu.orderConfig")}
             </p>
-            <h2 className="menu-modal__title">{selectedDish.name}</h2>
+            <h2 className="menu-modal__title">
+              {translateDishName(selectedDish.name)}
+            </h2>
             <p className="price menu-modal__price">
-              {(getEffectivePrice(selectedDish) * quantity).toFixed(2)} zł
+              {(getEffectivePrice(selectedDish) * quantity).toFixed(2)}{" "}
+              {currencyLabel}
             </p>
 
             <div className="menu-modal-form-group">
-              <label>Ilość porcji:</label>
+              <label>{t("menu.portionsCount")}</label>
               <div className="quantity-selector">
                 <button
                   type="button"
@@ -493,14 +520,12 @@ export default function Menu() {
             </div>
 
             <div className="menu-modal-form-group">
-              <label htmlFor="order-notes">
-                Uwagi do kucharza (np. bez cebuli):
-              </label>
+              <label htmlFor="order-notes">{t("menu.chefNotesLabel")}</label>
               <textarea
                 id="order-notes"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Wpisz swoje życzenia..."
+                placeholder={t("menu.chefNotesPlaceholder")}
                 rows={3}
               />
             </div>
@@ -510,19 +535,25 @@ export default function Menu() {
               className="menu-modal-submit-btn"
               onClick={handleConfirmOrder}
             >
-              Dodaj do zamówienia
+              {t("menu.addToOrder")}
             </button>
 
             {/* SEKCJA OCEN I OPINII O POTRAWIE */}
             <section className="menu-reviews">
               <div className="menu-reviews__header">
                 <h4 className="menu-reviews__heading">
-                  Opinie klientów ({selectedDishReviews.length})
+                  {t("menu.customerReviews", {
+                    count: selectedDishReviews.length,
+                  })}
                 </h4>
                 <span className="menu-reviews__avg">
                   {reviewStatsByDish[selectedReviewTargetId]
-                    ? `Średnia: ${reviewStatsByDish[selectedReviewTargetId].average.toFixed(1)} / 5 ★`
-                    : "Brak ocen"}
+                    ? t("menu.averageRating", {
+                        avg: reviewStatsByDish[
+                          selectedReviewTargetId
+                        ].average.toFixed(1),
+                      })
+                    : t("menu.noRatings")}
                 </span>
               </div>
 
@@ -530,7 +561,9 @@ export default function Menu() {
                 userExistingReview ? (
                   <div className="menu-reviews__guest-box">
                     <span>
-                      Już oceniłeś to danie ({userExistingReview.rating}/5 ★) — każdy zarejestrowany użytkownik może wystawić tylko jedną ocenę dla danego dania.
+                      {t("menu.alreadyRated", {
+                        rating: userExistingReview.rating,
+                      })}
                     </span>
                   </div>
                 ) : (
@@ -538,14 +571,16 @@ export default function Menu() {
                     onSubmit={handleAddReview}
                     className="menu-reviews__form"
                   >
-                    <label className="menu-reviews__label">Twoja ocena:</label>
+                    <label className="menu-reviews__label">
+                      {t("menu.yourRating")}
+                    </label>
                     <div className="menu-reviews__stars">
                       {[1, 2, 3, 4, 5].map((star) => (
                         <button
                           key={star}
                           type="button"
                           onClick={() => setReviewRating(star)}
-                          aria-label={`Ocena ${star} na 5`}
+                          aria-label={t("menu.rateStarAria", { star })}
                           className={`menu-reviews__star-btn ${
                             star <= reviewRating ? "is-active" : ""
                           }`}
@@ -558,7 +593,7 @@ export default function Menu() {
                     <textarea
                       value={reviewComment}
                       onChange={(e) => setReviewComment(e.target.value)}
-                      placeholder="Napisz krótką opinię o tym daniu (opcjonalnie)..."
+                      placeholder={t("menu.reviewPlaceholder")}
                       rows={2}
                     />
 
@@ -567,7 +602,9 @@ export default function Menu() {
                       className="menu-reviews__submit-btn"
                       disabled={reviewSubmitting}
                     >
-                      {reviewSubmitting ? "Zapisywanie..." : "Oceń"}
+                      {reviewSubmitting
+                        ? t("common.saving")
+                        : t("menu.submitReview")}
                     </button>
                   </form>
                 )
@@ -582,13 +619,10 @@ export default function Menu() {
                         auth.setIsAuthModalOpen(true);
                       }}
                     >
-                      Zaloguj się lub zarejestruj, aby wystawić ocenę tej potrawie.
+                      {t("menu.loginToReview")}
                     </button>
                   ) : (
-                    <span>
-                      Zaloguj się lub zarejestruj, aby wystawić ocenę tej
-                      potrawie.
-                    </span>
+                    <span>{t("menu.loginToReview")}</span>
                   )}
                 </div>
               )}
@@ -601,9 +635,7 @@ export default function Menu() {
               )}
 
               {selectedDishReviews.length === 0 ? (
-                <p className="menu-reviews__empty">
-                  Nikt jeszcze nie ocenił tego dania. Bądź pierwszy!
-                </p>
+                <p className="menu-reviews__empty">{t("menu.noReviewsYet")}</p>
               ) : (
                 <ul className="menu-reviews__list">
                   {selectedDishReviews.map((rev) => (
@@ -624,14 +656,16 @@ export default function Menu() {
                       </div>
 
                       <div className="menu-reviews__date">
-                        {new Date(rev.created_at).toLocaleString("pl-PL", {
+                        {new Date(rev.created_at).toLocaleString(localeTag, {
                           dateStyle: "short",
                           timeStyle: "short",
                         })}
                       </div>
 
                       {rev.comment && (
-                        <p className="menu-reviews__comment">{rev.comment}</p>
+                        <p className="menu-reviews__comment">
+                          {translateReviewComment(rev.comment)}
+                        </p>
                       )}
 
                       {isAdmin && (
@@ -640,7 +674,7 @@ export default function Menu() {
                           className="menu-reviews__delete-btn"
                           onClick={() => handleDeleteReview(rev.id)}
                         >
-                          Usuń opinię
+                          {t("menu.deleteReview")}
                         </button>
                       )}
                     </li>

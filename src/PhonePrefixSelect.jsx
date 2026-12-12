@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 
 const PREFIX_OPTIONS = [
   { value: '+48', code: 'PL' },
@@ -130,6 +131,7 @@ export default function PhonePrefixSelect({
   variant = 'underline',
   showCountryCode = false,
 }) {
+  const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const rootRef = useRef(null);
 
@@ -177,10 +179,10 @@ export default function PhonePrefixSelect({
         onClick={() => setIsOpen((prev) => !prev)}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
-        aria-label="Kierunkowy kraju"
+        aria-label={t('common.countryCode')}
       >
         {selectedOption ? (
-          <span className="prefix-select__item notranslate" translate="no">
+          <span className="prefix-select__item">
             <FlagIcon code={selectedOption.code} />
             <span>
               {selectedOption.value}
@@ -190,7 +192,7 @@ export default function PhonePrefixSelect({
         ) : (
           <span className="prefix-select__item">
             <FlagIcon code="other" />
-            <span>Inny</span>
+            <span>{t('common.other')}</span>
           </span>
         )}
         <span className="prefix-select__chevron" aria-hidden="true">
@@ -199,13 +201,12 @@ export default function PhonePrefixSelect({
       </button>
 
       {isOpen && (
-        <ul className="prefix-select__menu" role="listbox" aria-label="Kierunkowy kraju">
+        <ul className="prefix-select__menu" role="listbox" aria-label={t('common.countryCode')}>
           {PREFIX_OPTIONS.map((opt) => (
             <li key={opt.value} role="option" aria-selected={value === opt.value}>
               <button
                 type="button"
-                className={`prefix-select__option notranslate ${value === opt.value ? 'is-selected' : ''}`}
-                translate="no"
+                className={`prefix-select__option ${value === opt.value ? 'is-selected' : ''}`}
                 onClick={() => handleSelect(opt.value)}
               >
                 <FlagIcon code={opt.code} />
@@ -223,7 +224,7 @@ export default function PhonePrefixSelect({
               onClick={() => handleSelect('other')}
             >
               <FlagIcon code="other" />
-              <span>Inny</span>
+              <span>{t('common.other')}</span>
             </button>
           </li>
         </ul>

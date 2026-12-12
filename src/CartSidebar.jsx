@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useCart } from './CartContext';
 import { useAuth } from './AuthContext';
+import { translateDishName } from './i18n';
 
 function getRequiredPrepMinutes(totalPortions) {
     if (totalPortions <= 4) return 45;
@@ -11,17 +13,20 @@ function getRequiredPrepMinutes(totalPortions) {
     return 24 * 60; // 24 godziny dla kateringu (16+ porcji)
 }
 
-function formatPrepTimeLabel(minutes) {
+function formatPrepTimeLabel(minutes, t) {
+    const hUnit = t('cart.hoursUnit');
+    const mUnit = t('cart.minutesUnit');
     if (minutes >= 1440) {
-        return `${Math.round(minutes / 60)} godz.`;
+        return `${Math.round(minutes / 60)} ${hUnit}`;
     }
     const h = Math.floor(minutes / 60);
     const m = minutes % 60;
-    if (h === 0) return `${m} min`;
-    return m === 0 ? `${h} godz.` : `${h} godz. ${m} min`;
+    if (h === 0) return `${m} ${mUnit}`;
+    return m === 0 ? `${h} ${hUnit}` : `${h} ${hUnit} ${m} ${mUnit}`;
 }
 
 export default function CartSidebar() {
+    const { t } = useTranslation();
     const { cartItems, cartTotal, isCartOpen, setIsCartOpen, removeFromCart, updateQuantity, clearCart } = useCart();
     const { user, token, isAuthenticated, setIsAuthModalOpen } = useAuth();
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -64,15 +69,17 @@ export default function CartSidebar() {
             .then((data) => setHoursInfo(data))
             .catch(() => setHoursInfo(null));
     }, [scheduledDate]);
+
     if (!isCartOpen) return null;
 
+    const currencyLabel = t('common.currency');
     const safeCartItems = cartItems || [];
     const totalPortions = safeCartItems.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0);
     const isCatering = totalPortions >= 16;
     const isOverOnlineLimit = totalPortions > 100;
     const cateringRequiresLogin = isCatering && !isAuthenticated;
     const requiredPrepMinutes = getRequiredPrepMinutes(totalPortions);
-    const prepTimeLabel = formatPrepTimeLabel(requiredPrepMinutes);
+    const prepTimeLabel = formatPrepTimeLabel(requiredPrepMinutes, t);
 
     const deliveryFee = (deliveryType === 'delivery' && !isCatering && cartTotal < 150) ? 15.00 : 0.00;
     const finalTotal = cartTotal + deliveryFee;
@@ -96,11 +103,11 @@ export default function CartSidebar() {
     };
 
     const getTimeValidationError = () => {
-        if (!scheduledDate || !scheduledTime) return 'Wybierz dzień i godzinę realizacji.';
+        if (!scheduledDate || !scheduledTime) return t('cart.selectDateAndTime');
         if (!hoursInfo) return null;
 
         if (hoursInfo.isClosed) {
-            return 'W tym dniu restauracja jest zamknięta.';
+            return t('cart.closedOnDay');
         }
 
         const [year, month, day] = scheduledDate.split('-').map(Number);
@@ -109,7 +116,7 @@ export default function CartSidebar() {
         const minPrepTime = new Date(Date.now() + requiredPrepMinutes * 60 * 1000);
 
         if (targetDate < minPrepTime) {
-            return `Dla ${totalPortions} porcji wymagane jest min. ${prepTimeLabel} wyprzedzenia.`;
+            return t('cart.minAdvanceError', { portions: totalPortions, prep: prepTimeLabel });
         }
 
         const toMinutes = (timeStr) => {
@@ -122,7 +129,7 @@ export default function CartSidebar() {
         const lastOrderMins = toMinutes(hoursInfo.lastOrder);
 
         if (reqMins < openMins || reqMins > lastOrderMins) {
-            return `Godzina poza zakresem pracy kuchni (${hoursInfo.open}–${hoursInfo.lastOrder}).`;
+            return t('cart.outsideKitchenHours', { open: hoursInfo.open, lastOrder: hoursInfo.lastOrder });
         }
 
         return null;
@@ -177,41 +184,52 @@ export default function CartSidebar() {
 
             if (response.ok) {
                 alert(
-                    `Dziękujemy, ${customerName}! ${
-                        data.isCatering ? 'Zamówienie kateringowe' : 'Zamówienie'
-                    } nr ${data.orderId} zostało przyjęte na ${scheduledDate} o godz. ${scheduledTime}.`
+                    t('cart.orderSuccessAlert', {
+                        name: customerName,
+                        type: data.isCatering ? t('cart.cateringOrderNoun') : t('cart.regularOrderNoun'),
+                        id: data.orderId,
+                        date: scheduledDate,
+                        time: scheduledTime,
+                    })
                 );
                 clearCart();
                 setCompanyNip('');
                 setIsCartOpen(false);
             } else {
-                setErrorMsg(data.error || 'Nie udało się złożyć zamówienia.');
+                setErrorMsg(data.error || t('cart.orderFailed'));
             }
         } catch (error) {
             console.error('Błąd sieci:', error);
-            setErrorMsg('Błąd połączenia z serwerem. Upewnij się, że backend działa.');
+            setErrorMsg(t('cart.networkError'));
         } finally {
             setIsSubmitting(false);
         }
     };
+
     return (
         <div className="cart-overlay" onClick={() => setIsCartOpen(false)}>
             <div className="cart-sidebar" onClick={(e) => e.stopPropagation()}>
                 <div className="cart-sidebar__header">
-                    <h2>Twój koszyk ({totalPortions} szt.)</h2>
-                    <button className="cart-sidebar__close" onClick={() => setIsCartOpen(false)}>×</button>
+                    <h2>{t('cart.headerTitle', { count: totalPortions })}</h2>
+                    <button
+                        className="cart-sidebar__close"
+                        aria-label={t('common.close')}
+                        onClick={() => setIsCartOpen(false)}
+                    >
+                        ×
+                    </button>
                 </div>
 
                 <div className="cart-sidebar__content">
                     {safeCartItems.length === 0 ? (
-                        <p className="cart-sidebar__empty">Koszyk jest pusty. Dodaj pyszne potrawy z menu!</p>
+                        <p className="cart-sidebar__empty">{t('cart.empty')}</p>
                     ) : (
                         <>
                             {isOverOnlineLimit ? (
                                 <div className="cart-planning__hours-hint is-closed" style={{ marginTop: 0 }}>
-                                    <strong>⚠️ Przekroczono limit zamówienia online (powyżej 100 porcji).</strong>
+                                    <strong>{t('cart.overLimitTitle')}</strong>
                                     <p style={{ margin: '0.35rem 0 0' }}>
-                                        W celu organizacji dużego bankietu prosimy o bezpośredni kontakt telefoniczny z restauracją.
+                                        {t('cart.overLimitDesc')}
                                     </p>
                                 </div>
                             ) : isCatering ? (
@@ -222,14 +240,14 @@ export default function CartSidebar() {
                                         background: '#f7eff0',
                                     }}
                                 >
-                                    <strong>🍽️ Tryb Zamówienia Kateringowego ({totalPortions} porcji)</strong>
+                                    <strong>{t('cart.cateringBannerTitle', { count: totalPortions })}</strong>
                                     <p style={{ margin: '0.3rem 0 0', fontSize: '0.78rem' }}>
-                                        Darmowa dostawa w cenie. Wymagane minimum 24 godziny wyprzedzenia przed realizacją.
+                                        {t('cart.cateringBannerDesc')}
                                     </p>
                                     {!isAuthenticated && (
                                         <div style={{ marginTop: '0.6rem' }}>
                                             <p style={{ color: '#b3261e', fontWeight: 600, margin: '0 0 0.4rem' }}>
-                                                Zamówienia kateringowe są dostępne wyłącznie dla zalogowanych klientów.
+                                                {t('cart.cateringLoginRequired')}
                                             </p>
                                             <button
                                                 type="button"
@@ -246,7 +264,7 @@ export default function CartSidebar() {
                                                     setIsAuthModalOpen(true);
                                                 }}
                                             >
-                                                Zaloguj się lub załóż konto
+                                                {t('cart.cateringLoginBtn')}
                                             </button>
                                         </div>
                                     )}
@@ -261,7 +279,7 @@ export default function CartSidebar() {
                                     >
                                         <div className="cart-sidebar__item-info">
                                             <h4>
-                                                {item.name}
+                                                {translateDishName(item.name)}
                                                 {item.is_kids_dish && (
                                                     <span
                                                         style={{
@@ -276,7 +294,7 @@ export default function CartSidebar() {
                                                             verticalAlign: 'middle',
                                                         }}
                                                     >
-                                                        Menu dziecięce
+                                                        {t('ranking.kidsBadge')}
                                                     </span>
                                                 )}
                                             </h4>
@@ -300,11 +318,12 @@ export default function CartSidebar() {
                                             {item.special_notes && <p className="cart-sidebar__item-notes">„{item.special_notes}”</p>}
                                         </div>
                                         <div className="cart-sidebar__item-actions">
-                                            <span>{item.total_price.toFixed(2)} zł</span>
+                                            <span>{item.total_price.toFixed(2)} {currencyLabel}</span>
                                             <button
                                                 type="button"
                                                 onClick={() => removeFromCart(item.dish_id, item.special_notes, item.is_kids_dish)}
                                                 className="cart-sidebar__delete-btn"
+                                                aria-label={t('common.delete')}
                                                 disabled={isSubmitting}
                                             >
                                                 🗑️
@@ -315,7 +334,7 @@ export default function CartSidebar() {
                             </ul>
 
                             <form id="order-planning-form" onSubmit={handleOrderSubmit} className="cart-planning">
-                                <h3 className="cart-planning__title">Sposób i czas realizacji</h3>
+                                <h3 className="cart-planning__title">{t('cart.fulfillmentTitle')}</h3>
 
                                 <div className="cart-planning__toggle">
                                     <button
@@ -323,14 +342,14 @@ export default function CartSidebar() {
                                         className={`toggle-btn ${deliveryType === 'pickup' ? 'active' : ''}`}
                                         onClick={() => setDeliveryType('pickup')}
                                     >
-                                        Odbiór osobisty
+                                        {t('cart.pickup')}
                                     </button>
                                     <button
                                         type="button"
                                         className={`toggle-btn ${deliveryType === 'delivery' ? 'active' : ''}`}
                                         onClick={() => setDeliveryType('delivery')}
                                     >
-                                        Dostawa
+                                        {t('cart.delivery')}
                                     </button>
                                 </div>
 
@@ -338,16 +357,16 @@ export default function CartSidebar() {
                                     <div className="cart-planning__delivery-box">
                                         <p className="delivery-info-banner">
                                             {isCatering || cartTotal >= 150
-                                                ? '🎉 Darmowa dostawa'
-                                                : `Koszt dostawy: 15.00 zł (brakuje ${(150 - cartTotal).toFixed(2)} zł do darmowej)`}
+                                                ? t('cart.freeDelivery')
+                                                : t('cart.deliveryFeeInfo', { missing: (150 - cartTotal).toFixed(2) })}
                                         </p>
 
                                         <div className="cart-planning__group">
-                                            <label htmlFor="delivery-street">Ulica i numer domu/mieszkania *</label>
+                                            <label htmlFor="delivery-street">{t('cart.streetLabel')}</label>
                                             <input
                                                 id="delivery-street"
                                                 type="text"
-                                                placeholder="np. ul. Włoska 12/4"
+                                                placeholder={t('cart.streetPlaceholder')}
                                                 value={deliveryStreet}
                                                 onChange={(e) => setDeliveryStreet(e.target.value)}
                                                 required
@@ -355,11 +374,11 @@ export default function CartSidebar() {
                                         </div>
 
                                         <div className="cart-planning__group">
-                                            <label htmlFor="delivery-city">Kod pocztowy i miasto *</label>
+                                            <label htmlFor="delivery-city">{t('cart.cityLabel')}</label>
                                             <input
                                                 id="delivery-city"
                                                 type="text"
-                                                placeholder="np. 33-132 Niedomice"
+                                                placeholder={t('cart.cityPlaceholder')}
                                                 value={deliveryCity}
                                                 onChange={(e) => setDeliveryCity(e.target.value)}
                                                 required
@@ -367,20 +386,21 @@ export default function CartSidebar() {
                                         </div>
 
                                         <div className="cart-planning__group">
-                                            <label htmlFor="delivery-notes">Uwagi dla kuriera (opcjonalnie)</label>
+                                            <label htmlFor="delivery-notes">{t('cart.courierNotesLabel')}</label>
                                             <input
                                                 id="delivery-notes"
                                                 type="text"
-                                                placeholder="np. kod do domofonu 123, II piętro"
+                                                placeholder={t('cart.courierNotesPlaceholder')}
                                                 value={deliveryNotes}
                                                 onChange={(e) => setDeliveryNotes(e.target.value)}
                                             />
                                         </div>
                                     </div>
                                 )}
+
                                 <div className="cart-planning__row">
                                     <div className="cart-planning__group">
-                                        <label htmlFor="scheduled-date">Dzień *</label>
+                                        <label htmlFor="scheduled-date">{t('cart.dayLabel')}</label>
                                         <input
                                             id="scheduled-date"
                                             type="date"
@@ -391,7 +411,7 @@ export default function CartSidebar() {
                                         />
                                     </div>
                                     <div className="cart-planning__group">
-                                        <label htmlFor="scheduled-time">Godzina *</label>
+                                        <label htmlFor="scheduled-time">{t('cart.timeLabel')}</label>
                                         <input
                                             id="scheduled-time"
                                             type="time"
@@ -406,31 +426,38 @@ export default function CartSidebar() {
                                     <p className={`cart-planning__hours-hint ${timeValidationError ? 'is-closed' : ''}`}>
                                         {timeValidationError
                                             ? `⚠️ ${timeValidationError}`
-                                            : `🕒 Kuchnia przyjmuje zamówienia w godz. ${hoursInfo.open}–${hoursInfo.lastOrder} (min. ${prepTimeLabel} wyprzedzenia dla ${totalPortions} szt.).`}
+                                            : t('cart.kitchenHoursHint', {
+                                                open: hoursInfo.open,
+                                                lastOrder: hoursInfo.lastOrder,
+                                                prep: prepTimeLabel,
+                                                count: totalPortions,
+                                            })}
                                     </p>
                                 )}
 
                                 {isCatering && (
                                     <div className="cart-planning__group">
-                                        <label htmlFor="company-nip">Nazwa firmy / NIP do faktury (opcjonalnie)</label>
+                                        <label htmlFor="company-nip">{t('cart.nipLabel')}</label>
                                         <input
                                             id="company-nip"
                                             type="text"
-                                            placeholder="np. Firma Sp. z o.o., NIP: 123-456-78-90"
+                                            placeholder={t('cart.nipPlaceholder')}
                                             value={companyNip}
                                             onChange={(e) => setCompanyNip(e.target.value)}
                                         />
                                     </div>
                                 )}
 
-                                <h3 className="cart-planning__title" style={{ marginTop: '1rem' }}>Dane kontaktowe</h3>
+                                <h3 className="cart-planning__title" style={{ marginTop: '1rem' }}>
+                                    {t('cart.contactTitle')}
+                                </h3>
 
                                 <div className="cart-planning__group">
-                                    <label htmlFor="customer-name">Imię i nazwisko *</label>
+                                    <label htmlFor="customer-name">{t('cart.nameLabel')}</label>
                                     <input
                                         id="customer-name"
                                         type="text"
-                                        placeholder="Jan Kowalski"
+                                        placeholder={t('cart.namePlaceholder')}
                                         value={customerName}
                                         onChange={(e) => setCustomerName(e.target.value)}
                                         required
@@ -438,7 +465,7 @@ export default function CartSidebar() {
                                 </div>
 
                                 <div className="cart-planning__group">
-                                    <label htmlFor="customer-phone">Telefon *</label>
+                                    <label htmlFor="customer-phone">{t('cart.phoneLabel')}</label>
                                     <div
                                         style={{
                                             display: 'grid',
@@ -450,7 +477,7 @@ export default function CartSidebar() {
                                             id="cart-phone-prefix"
                                             value={phonePrefix}
                                             onChange={(e) => setPhonePrefix(e.target.value)}
-                                            aria-label="Kierunkowy kraju"
+                                            aria-label={t('common.countryCode')}
                                         >
                                             <option value="+48">🇵🇱 +48</option>
                                             <option value="+49">🇩🇪 +49</option>
@@ -462,7 +489,7 @@ export default function CartSidebar() {
                                             <option value="+33">🇫🇷 +33</option>
                                             <option value="+34">🇪🇸 +34</option>
                                             <option value="+1">🇺🇸 +1</option>
-                                            <option value="other">Inny</option>
+                                            <option value="other">{t('common.other')}</option>
                                         </select>
                                         {phonePrefix === 'other' && (
                                             <input
@@ -472,8 +499,8 @@ export default function CartSidebar() {
                                                 placeholder="+..."
                                                 maxLength={4}
                                                 pattern="\+\d{1,3}"
-                                                title="Znak + oraz od 1 do 3 cyfr (np. +351)"
-                                                aria-label="Własny prefiks kraju"
+                                                title={t('common.prefixTitle')}
+                                                aria-label={t('common.customCountryPrefix')}
                                                 required
                                             />
                                         )}
@@ -492,11 +519,11 @@ export default function CartSidebar() {
                                 </div>
 
                                 <div className="cart-planning__group">
-                                    <label htmlFor="customer-email">E-mail (opcjonalnie)</label>
+                                    <label htmlFor="customer-email">{t('cart.emailLabel')}</label>
                                     <input
                                         id="customer-email"
                                         type="email"
-                                        placeholder="jan@domena.pl"
+                                        placeholder={t('cart.emailPlaceholder')}
                                         value={customerEmail}
                                         onChange={(e) => setCustomerEmail(e.target.value)}
                                     />
@@ -514,13 +541,13 @@ export default function CartSidebar() {
                     <div className="cart-sidebar__footer">
                         {deliveryType === 'delivery' && (
                             <div className="cart-sidebar__sub-row">
-                                <span>Dostawa:</span>
-                                <span>{deliveryFee === 0 ? 'Gratis' : `${deliveryFee.toFixed(2)} zł`}</span>
+                                <span>{t('cart.deliveryRow')}</span>
+                                <span>{deliveryFee === 0 ? t('cart.free') : `${deliveryFee.toFixed(2)} ${currencyLabel}`}</span>
                             </div>
                         )}
                         <div className="cart-sidebar__total">
-                            <span>Razem do zapłaty:</span>
-                            <strong>{finalTotal.toFixed(2)} zł</strong>
+                            <span>{t('cart.totalRow')}</span>
+                            <strong>{finalTotal.toFixed(2)} {currencyLabel}</strong>
                         </div>
                         <button
                             type="submit"
@@ -529,10 +556,10 @@ export default function CartSidebar() {
                             disabled={isOrderBlocked}
                         >
                             {isSubmitting
-                                ? 'Przetwarzanie...'
+                                ? t('common.processing')
                                 : isCatering
-                                    ? 'Zamów katering'
-                                    : 'Zamów i zapłać'}
+                                    ? t('cart.submitCatering')
+                                    : t('cart.submitRegular')}
                         </button>
                     </div>
                 )}

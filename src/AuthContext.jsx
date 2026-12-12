@@ -1,8 +1,10 @@
 import { createContext, useContext, useState, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 
 const AuthContext = createContext();
 
 export function AuthProvider({ children }) {
+  const { t } = useTranslation();
   const [user, setUser] = useState(() => {
     try {
       const saved = localStorage.getItem('restauracja_user');
@@ -54,7 +56,7 @@ export function AuthProvider({ children }) {
       body: JSON.stringify({ email, password }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Błąd logowania.');
+    if (!res.ok) throw new Error(data.error || t('auth.loginFailed'));
 
     setToken(data.token);
     setUser(data.user);
@@ -62,7 +64,7 @@ export function AuthProvider({ children }) {
 
     const firstName = data.user?.name ? data.user.name.trim().split(' ')[0] : '';
     showToast(
-        firstName ? `Zalogowano pomyślnie. Witaj, ${firstName}!` : 'Zalogowano pomyślnie!',
+        firstName ? t('auth.toastLoginWelcome', { name: firstName }) : t('auth.toastLoginSuccess'),
         'success'
     );
   };
@@ -74,7 +76,7 @@ export function AuthProvider({ children }) {
       body: JSON.stringify({ name, email, phone, password }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Błąd rejestracji.');
+    if (!res.ok) throw new Error(data.error || t('auth.registerFailed'));
 
     setToken(data.token);
     setUser(data.user);
@@ -82,7 +84,7 @@ export function AuthProvider({ children }) {
 
     const firstName = data.user?.name ? data.user.name.trim().split(' ')[0] : '';
     showToast(
-        firstName ? `Konto utworzone. Witaj, ${firstName}!` : 'Rejestracja zakończona pomyślnie!',
+        firstName ? t('auth.toastRegisterWelcome', { name: firstName }) : t('auth.toastRegisterSuccess'),
         'success'
     );
   };
@@ -91,7 +93,7 @@ export function AuthProvider({ children }) {
     setToken(null);
     setUser(null);
     setIsAdminSettingsOpen(false);
-    showToast('Wylogowano z konta. Do zobaczenia!', 'info');
+    showToast(t('auth.toastLogout'), 'info');
   };
 
   const isAdmin =
@@ -130,7 +132,7 @@ export function AuthProvider({ children }) {
                   type="button"
                   className="auth-toast__close"
                   onClick={() => setToast(null)}
-                  aria-label="Zamknij powiadomienie"
+                  aria-label={t('auth.toastCloseAria')}
               >
                 ×
               </button>

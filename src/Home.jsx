@@ -1,32 +1,29 @@
 import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import Navbar from "./Navbar";
 
 export default function Home() {
+  const { t } = useTranslation();
+
   return (
     <header className="hero">
-      {/* DODANY KONTENER Z FIGMY, KTÓRY TRZYMA MARGINESY I POZYCJĘ */}
       <div className="shell hero-content">
-        {/* Umieszczamy Navbar na samej górze kontenera, tak jak wstrzykiwany div w HTML */}
         <Navbar />
 
         <p className="eyebrow eyebrow--light" style={{ marginTop: "40px" }}>
-          Zapraszamy
+          {t("home.eyebrow")}
         </p>
         <h1>
-          Tradycja spotyka <em>nowoczesność</em>
+          {t("home.titlePart1")} <em>{t("home.titleEmphasis")}</em>
         </h1>
-        <p className="hero-copy">
-          Odkryj unikalne smaki komponowane z lokalnych, świeżych składników
-          przez naszych mistrzów kuchni.
-        </p>
+        <p className="hero-copy">{t("home.copy")}</p>
 
         {/* KAFLE NAWIGACYJNE */}
         <div className="hero-actions">
-          {/* Kafel 1: Menu */}
           <Link to="/menu" className="hero-action menu-action">
             <span>
-              <small>Nasze specjały</small>
-              Otwórz Menu
+              <small>{t("home.specialsSmall")}</small>
+              {t("home.openMenu")}
             </span>
             <svg viewBox="0 0 24 24">
               <path
@@ -38,11 +35,10 @@ export default function Home() {
             </svg>
           </Link>
 
-          {/* Kafel 2: Rezerwacje */}
           <Link to="/reservation" className="hero-action reserve-action">
             <span>
-              <small>Wolisz na miejscu?</small>
-              Rezerwuj stolik
+              <small>{t("home.dineInSmall")}</small>
+              {t("home.bookTable")}
             </span>
             <svg viewBox="0 0 24 24">
               <path
@@ -56,7 +52,6 @@ export default function Home() {
         </div>
       </div>
 
-      {/* Dolna belka informacyjna */}
       <div className="shell hero-foot">
         <span></span>
       </div>
