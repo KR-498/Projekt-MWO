@@ -1,8 +1,11 @@
 import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import { translateDaysLabel } from './i18n';
 import './assets/fontello/css/fontello.css';
 import './About.css';
 
 export default function About() {
+  const { t } = useTranslation();
   const [openingHours, setOpeningHours] = useState([]);
   const [hoursLoaded, setHoursLoaded] = useState(false);
 
@@ -32,117 +35,109 @@ export default function About() {
       <>
         <main className="section">
           <div className="container container--narrow">
-            {/* Nagłówek sekcji O nas */}
             <header className="center about-header">
-              <p className="eyebrow">Poznaj nas</p>
-              <h2>O naszej restauracji</h2>
-              <p className="about-lead">
-                Poznaj naszą historię, pasję i ludzi, którzy tworzą to miejsce każdego dnia.
-              </p>
+              <p className="eyebrow">{t('about.headerEyebrow')}</p>
+              <h2>{t('about.headerTitle')}</h2>
+              <p className="about-lead">{t('about.headerLead')}</p>
             </header>
 
-            {/* Sekcja: Nasza Historia */}
             <section className="about-section">
-              <p className="eyebrow">Początki</p>
-              <h2>Nasza Historia</h2>
+              <p className="eyebrow">{t('about.historyEyebrow')}</p>
+              <h2>{t('about.historyTitle')}</h2>
               <article className="about-article">
                 <p>
-                  <strong>Wspaniała Restauracja</strong> powstała z prostej, ale bezkompromisowej pasji: chęci dzielenia się jedzeniem, które zbliża ludzi.
+                  <strong>{t('about.historyP1Strong')}</strong>
+                  {t('about.historyP1Rest')}
                 </p>
-                <p>
-                  Nasza przygoda rozpoczęła się w 2025 roku w sercu Tarnowa. Z połączenia miłości do lokalnej tradycji oraz apetytu na nowoczesne wyzwania kulinarne stworzyliśmy przestrzeń, w której każdy posiłek staje się wyjątkowym doświadczeniem.
-                </p>
+                <p>{t('about.historyP2')}</p>
               </article>
             </section>
 
-            {/* Sekcja: Nasza Filozofia */}
             <section className="about-section">
-              <p className="eyebrow">Wartości</p>
-              <h2>Nasza Filozofia</h2>
+              <p className="eyebrow">{t('about.philosophyEyebrow')}</p>
+              <h2>{t('about.philosophyTitle')}</h2>
 
               <blockquote className="about-quote">
-                <p>„Wierzymy, że dobra restauracja to coś więcej niż świetne menu — to atmosfera, zapachy budzące wspomnienia i gościnność, do której chce się wracać”.</p>
+                <p>{t('about.quoteText')}</p>
                 <footer>
-                  <cite>— Zespół Restauracji</cite>
+                  <cite>{t('about.quoteAuthor')}</cite>
                 </footer>
               </blockquote>
 
-              <h3 className="about-subheading">Czym kierujemy się w kuchni?</h3>
+              <h3 className="about-subheading">{t('about.valuesHeading')}</h3>
               <ul className="about-values">
                 <li>
-                  <strong>Świeżość bez kompromisów:</strong>
-                  <span>Wszystkie dania przygotowujemy od podstaw, korzystając z surowców dostarczanych codziennie rano przez lokalnych gospodarzy.</span>
+                  <strong>{t('about.val1Title')}</strong>
+                  <span>{t('about.val1Desc')}</span>
                 </li>
                 <li>
-                  <strong>Szacunek do produktu:</strong>
-                  <span>Łączymy klasyczne techniki kulinarne z nowoczesnymi trendami, wyciągając z każdego składnika jego głębię smaku.</span>
+                  <strong>{t('about.val2Title')}</strong>
+                  <span>{t('about.val2Desc')}</span>
                 </li>
                 <li>
-                  <strong>Sezonowość:</strong>
-                  <span>Nasze menu zmienia się wraz z porami roku — serwujemy to, co w danym momencie natura ma najlepszego do zaoferowania.</span>
+                  <strong>{t('about.val3Title')}</strong>
+                  <span>{t('about.val3Desc')}</span>
                 </li>
               </ul>
             </section>
 
-            {/* Sekcja: Zespół i pasja */}
             <section className="about-section--compact">
-              <p className="eyebrow">Ludzie</p>
-              <h2>Zespół i pasja</h2>
+              <p className="eyebrow">{t('about.teamEyebrow')}</p>
+              <h2>{t('about.teamTitle')}</h2>
               <article className="about-article">
                 <p>
-                  Za naszą kuchnią stoi zespół pasjonatów pod wodzą Szefa Kuchni <strong>Kacpra Radonia</strong>, dla którego gotowanie jest sztuką opowiadania historii.
+                  {t('about.teamP1Before')}
+                  <strong>{t('about.teamP1Chef')}</strong>
+                  {t('about.teamP1After')}
                 </p>
-                <p>
-                  Dbamy o to, aby na Waszych talerzach lądowały kompozycje przemyślane w najmniejszym detalu, a obsługa na sali sprawiała, że poczujecie się u nas jak w domu.
-                </p>
+                <p>{t('about.teamP2')}</p>
               </article>
             </section>
           </div>
         </main>
 
-        {/* Stopka dolna */}
         <footer className="find">
           <div className="find__img" role="img" style={{ backgroundImage: "url('res/about-footer.avif')" }}></div>
           <div className="find__text">
-            <p className="eyebrow eyebrow--gold">Znajdź nas</p>
-            <h2>Odwiedź naszą restaurację.</h2>
+            <p className="eyebrow eyebrow--gold">{t('about.findEyebrow')}</p>
+            <h2>{t('about.findTitle')}</h2>
             <div className="find__info">
               <div>
-                <h3>Adres</h3>
+                <h3>{t('about.addressHeading')}</h3>
                 <address className="about-address">
                   418 SE Division Street<br />
                   Portland, Oregon 97202
                 </address>
               </div>
               <div>
-                <h3>Godziny otwarcia</h3>
+                <h3>{t('about.hoursHeading')}</h3>
                 {!hoursLoaded ? (
-                    <p>Ładowanie godzin otwarcia...</p>
+                    <p>{t('common.loadingOpeningHours')}</p>
                 ) : openingHours.length > 0 ? (
                     <p>
                       {openingHours.map((row, index) => (
                           <span key={row.id ?? index}>
                       {index > 0 && <br />}
-                            {row.days_label}{' '}
+                            {translateDaysLabel(row.days_label, t)}{' '}
                             {row.open_time && row.close_time
                                 ? `${String(row.open_time).slice(0, 5)}–${String(row.close_time).slice(0, 5)}`
-                                : 'Zamknięte'}
+                                : t('common.closed')}
                     </span>
                       ))}
                     </p>
                 ) : (
-                    <p>Brak danych o godzinach otwarcia.</p>
+                    <p>{t('common.noOpeningHours')}</p>
                 )}
               </div>
               <div>
-                <h3>Kontakt</h3>
+                <h3>{t('about.contactHeading')}</h3>
                 <p>
-                  Telefon: <a href="tel:+15035550182">(503) 555-0182</a><br />
-                  E-mail: <a href="mailto:ciao@osteria.example">ciao@osteria.example</a>
+                  {t('about.phoneLabel')} <a href="tel:+15035550182">(503) 555-0182</a><br />
+                  {t('about.emailLabel')} <a href="mailto:ciao@osteria.example">ciao@osteria.example</a>
                 </p>
               </div>
               <div>
-                <h3>Social media</h3>
+                <h3>{t('about.socialHeading')}</h3>
                 <ul className="social about-social">
                   <li>
                     <a href="#" aria-label="Instagram">
@@ -157,7 +152,7 @@ export default function About() {
                 </ul>
               </div>
             </div>
-            <p className="copy">© 2026 Restauracja. Wszelkie prawa zastrzeżone.</p>
+            <p className="copy">{t('about.copyright')}</p>
           </div>
         </footer>
       </>

@@ -1,16 +1,18 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from './AuthContext';
 import PasswordInput from './PasswordInput';
 
 const PASSWORD_RULES = [
-    { id: 'len', label: 'Minimum 8 znaków', test: (pwd) => pwd.length >= 8 },
-    { id: 'upper', label: 'Przynajmniej jedna wielka litera', test: (pwd) => /[A-ZĄĆĘŁŃÓŚŹŻ]/.test(pwd) },
-    { id: 'lower', label: 'Przynajmniej jedna mała litera', test: (pwd) => /[a-ząćęłńóśźż]/.test(pwd) },
-    { id: 'digit', label: 'Przynajmniej jedna cyfra', test: (pwd) => /\d/.test(pwd) },
-    { id: 'special', label: 'Przynajmniej jeden znak specjalny (!@#$...)', test: (pwd) => /[^A-Za-z0-9ĄĆĘŁŃÓŚŹŻąćęłńóśźż\s]/.test(pwd) },
+    { id: 'len', labelKey: 'auth.ruleLen', test: (pwd) => pwd.length >= 8 },
+    { id: 'upper', labelKey: 'auth.ruleUpper', test: (pwd) => /[A-ZĄĆĘŁŃÓŚŹŻ]/.test(pwd) },
+    { id: 'lower', labelKey: 'auth.ruleLower', test: (pwd) => /[a-ząćęłńóśźż]/.test(pwd) },
+    { id: 'digit', labelKey: 'auth.ruleDigit', test: (pwd) => /\d/.test(pwd) },
+    { id: 'special', labelKey: 'auth.ruleSpecial', test: (pwd) => /[^A-Za-z0-9ĄĆĘŁŃÓŚŹŻąćęłńóśźż\s]/.test(pwd) },
 ];
 
 export default function AuthModal() {
+    const { t } = useTranslation();
     const { isAuthModalOpen, setIsAuthModalOpen, login, register } = useAuth();
     const [mode, setMode] = useState('login'); // 'login' | 'register' | 'reset'
     const [name, setName] = useState('');
@@ -71,26 +73,24 @@ export default function AuthModal() {
         setError(null);
         setSuccess(null);
 
-        // Walidacja siły hasła przy rejestracji oraz zmianie hasła
         if (mode === 'register' || mode === 'reset') {
             const failedRule = PASSWORD_RULES.find((rule) => !rule.test(password));
             if (failedRule) {
-                setError(`Hasło nie spełnia wymagań: ${failedRule.label.toLowerCase()}.`);
+                setError(t('auth.errPasswordRule', { rule: t(failedRule.labelKey).toLowerCase() }));
                 return;
             }
         }
 
         if (mode === 'reset' && password !== confirmPassword) {
-            setError('Wpisane hasła nie są identyczne.');
+            setError(t('auth.errPasswordsMismatch'));
             return;
         }
 
-        // Składanie numeru telefonu z prefiksem (jeśli użytkownik go podał)
         let fullPhone = '';
         if (mode === 'register' && phone.trim().length > 0) {
             const digitsOnly = phone.replace(/\D/g, '');
             if (digitsOnly.length !== 9) {
-                setError('Numer telefonu musi składać się z dokładnie 9 cyfr.');
+                setError(t('auth.errPhoneDigits'));
                 return;
             }
             const activePrefix =
@@ -131,13 +131,13 @@ export default function AuthModal() {
 
                 const data = await res.json();
                 if (!res.ok) {
-                    throw new Error(data.error || 'Nie udało się zmienić hasła.');
+                    throw new Error(data.error || t('auth.errResetFailed'));
                 }
 
                 setMode('login');
                 setPassword('');
                 setConfirmPassword('');
-                setSuccess(data.message || 'Hasło zostało zmienione. Możesz się teraz zalogować.');
+                setSuccess(t('auth.successReset'));
             }
         } catch (err) {
             setError(err.message);
@@ -148,18 +148,18 @@ export default function AuthModal() {
 
     const headingText =
         mode === 'login'
-            ? 'Witaj ponownie'
+            ? t('auth.headingLogin')
             : mode === 'register'
-                ? 'Załóż konto'
-                : 'Zmiana hasła';
+                ? t('auth.headingRegister')
+                : t('auth.headingReset');
 
     const submitButtonText = loading
-        ? 'Przetwarzanie...'
+        ? t('common.processing')
         : mode === 'login'
-            ? 'Zaloguj się'
+            ? t('auth.submitLogin')
             : mode === 'register'
-                ? 'Zarejestruj się'
-                : 'Zmień hasło';
+                ? t('auth.submitRegister')
+                : t('auth.submitReset');
 
     return (
         <div className="cart-overlay" onClick={handleClose}>
@@ -180,6 +180,7 @@ export default function AuthModal() {
                 <button
                     type="button"
                     onClick={handleClose}
+                    aria-label={t('common.close')}
                     style={{
                         position: 'absolute',
                         top: '1rem',
@@ -205,14 +206,14 @@ export default function AuthModal() {
                             className={`toggle-btn ${mode === 'login' ? 'active' : ''}`}
                             onClick={() => switchMode('login')}
                         >
-                            Logowanie
+                            {t('auth.tabLogin')}
                         </button>
                         <button
                             type="button"
                             className={`toggle-btn ${mode === 'register' ? 'active' : ''}`}
                             onClick={() => switchMode('register')}
                         >
-                            Rejestracja
+                            {t('auth.tabRegister')}
                         </button>
                     </div>
                 )}
@@ -220,10 +221,10 @@ export default function AuthModal() {
                 <form onSubmit={handleSubmit}>
                     {mode === 'register' && (
                         <div className="cart-planning__group">
-                            <label>Imię i nazwisko *</label>
+                            <label>{t('auth.nameLabel')}</label>
                             <input
                                 type="text"
-                                placeholder="Jan Kowalski"
+                                placeholder={t('auth.namePlaceholder')}
                                 value={name}
                                 onChange={(e) => setName(e.target.value)}
                                 required
@@ -232,10 +233,10 @@ export default function AuthModal() {
                     )}
 
                     <div className="cart-planning__group">
-                        <label>Adres e-mail *</label>
+                        <label>{t('auth.emailLabel')}</label>
                         <input
                             type="email"
-                            placeholder="jan@domena.pl"
+                            placeholder={t('auth.emailPlaceholder')}
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             required
@@ -244,7 +245,7 @@ export default function AuthModal() {
 
                     {mode === 'register' && (
                         <div className="cart-planning__group">
-                            <label htmlFor="auth-phone">Telefon (opcjonalnie)</label>
+                            <label htmlFor="auth-phone">{t('auth.phoneLabel')}</label>
                             <div
                                 style={{
                                     display: 'grid',
@@ -256,7 +257,7 @@ export default function AuthModal() {
                                     id="auth-phone-prefix"
                                     value={phonePrefix}
                                     onChange={(e) => setPhonePrefix(e.target.value)}
-                                    aria-label="Kierunkowy kraju"
+                                    aria-label={t('common.countryCode')}
                                 >
                                     <option value="+48">🇵🇱 +48</option>
                                     <option value="+49">🇩🇪 +49</option>
@@ -268,7 +269,7 @@ export default function AuthModal() {
                                     <option value="+33">🇫🇷 +33</option>
                                     <option value="+34">🇪🇸 +34</option>
                                     <option value="+1">🇺🇸 +1</option>
-                                    <option value="other">Inny</option>
+                                    <option value="other">{t('common.other')}</option>
                                 </select>
                                 {phonePrefix === 'other' && (
                                     <input
@@ -278,8 +279,8 @@ export default function AuthModal() {
                                         placeholder="+..."
                                         maxLength={4}
                                         pattern="\+\d{1,3}"
-                                        title="Znak + oraz od 1 do 3 cyfr (np. +351)"
-                                        aria-label="Własny prefiks kraju"
+                                        title={t('common.prefixTitle')}
+                                        aria-label={t('common.customCountryPrefix')}
                                         required
                                     />
                                 )}
@@ -297,10 +298,10 @@ export default function AuthModal() {
                     )}
 
                     <div className="cart-planning__group">
-                        <label>{mode === 'reset' ? 'Nowe hasło *' : 'Hasło *'}</label>
+                        <label>{mode === 'reset' ? t('auth.newPasswordLabel') : t('auth.passwordLabel')}</label>
                         <PasswordInput
                             key={`pwd-${mode}`}
-                            placeholder={mode === 'login' ? 'Wpisz hasło' : 'Minimum 8 znaków'}
+                            placeholder={mode === 'login' ? t('auth.passwordPlaceholderLogin') : t('auth.passwordPlaceholderNew')}
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
@@ -331,7 +332,7 @@ export default function AuthModal() {
                                                 fontWeight: passed ? 600 : 400,
                                             }}
                                         >
-                                            {passed ? '✓' : '○'} {rule.label}
+                                            {passed ? '✓' : '○'} {t(rule.labelKey)}
                                         </li>
                                     );
                                 })}
@@ -354,7 +355,7 @@ export default function AuthModal() {
                                         textDecoration: 'underline',
                                     }}
                                 >
-                                    Nie pamiętasz hasła?
+                                    {t('auth.forgotPassword')}
                                 </button>
                             </div>
                         )}
@@ -362,9 +363,9 @@ export default function AuthModal() {
 
                     {mode === 'reset' && (
                         <div className="cart-planning__group">
-                            <label>Powtórz nowe hasło *</label>
+                            <label>{t('auth.confirmPasswordLabel')}</label>
                             <PasswordInput
-                                placeholder="Wpisz ponownie nowe hasło"
+                                placeholder={t('auth.confirmPasswordPlaceholder')}
                                 value={confirmPassword}
                                 onChange={(e) => setConfirmPassword(e.target.value)}
                                 autoComplete="new-password"
@@ -400,7 +401,7 @@ export default function AuthModal() {
                                     cursor: 'pointer',
                                 }}
                             >
-                                ← Wróć do logowania
+                                {t('auth.backToLogin')}
                             </button>
                         </div>
                     )}

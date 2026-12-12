@@ -35,6 +35,61 @@ const pool = new pg.Pool({
   },
 });
 
+const translationMemoryCache = new Map();
+
+// Endpoint wspierający i18next dla dynamicznych nazw, opisów i tagów dań dodanych w panelu admina
+app.post("/api/i18n/translate", async (req, res) => {
+  const { texts, source = "pl", target = "en" } = req.body || {};
+  if (!Array.isArray(texts) || texts.length === 0) {
+    return res.json({ translations: {} });
+  }
+
+  const uniqueTexts = Array.from(
+      new Set(
+          texts
+              .filter((item) => typeof item === "string")
+              .map((item) => item.replace(/\s+/g, " ").trim())
+              .filter((item) => item.length > 0 && item.length <= 600),
+      ),
+  ).slice(0, 40);
+
+  const translations = {};
+
+  await Promise.all(
+      uniqueTexts.map(async (txt) => {
+        const cacheKey = `${source}->${target}:${txt}`;
+        if (translationMemoryCache.has(cacheKey)) {
+          translations[txt] = translationMemoryCache.get(cacheKey);
+          return;
+        }
+
+        try {
+          const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(
+              source,
+          )}&tl=${encodeURIComponent(target)}&dt=t&q=${encodeURIComponent(txt)}`;
+          const apiRes = await fetch(url);
+          if (!apiRes.ok) return;
+          const payload = await apiRes.json();
+          if (!Array.isArray(payload?.[0])) return;
+
+          const translated = payload[0]
+              .map((seg) => (Array.isArray(seg) ? seg[0] : ""))
+              .join("")
+              .trim();
+
+          if (translated) {
+            translationMemoryCache.set(cacheKey, translated);
+            translations[txt] = translated;
+          }
+        } catch {
+          // W razie braku połączenia pomijamy dany wpis, frontend zachowa oryginał
+        }
+      }),
+  );
+
+  res.json({ translations });
+});
+
 app.get("/api/dishes", async (req, res) => {
   try {
     const query = `

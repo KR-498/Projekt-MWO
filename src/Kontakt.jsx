@@ -1,6 +1,9 @@
 import { useState, useEffect } from "react";
+import { useTranslation } from "react-i18next";
+import { translateDaysLabel } from "./i18n";
 
 export default function Kontakt() {
+  const { t } = useTranslation();
   const [openingHours, setOpeningHours] = useState([]);
   const [hoursLoaded, setHoursLoaded] = useState(false);
 
@@ -29,52 +32,46 @@ export default function Kontakt() {
 
   return (
     <main className="main-content">
-      {/* BANER HERO DLA PODSTRONY KONTAKTU */}
       <section className="hero-section">
         <div className="hero-content">
-          <h1 className="page-title">Skontaktuj się z nami</h1>
-          <p className="hero-description">
-            Zapraszamy do kontaktu w sprawie rezerwacji stolików oraz
-            organizacji wydarzeń.
-          </p>
+          <h1 className="page-title">{t("contact.heroTitle")}</h1>
+          <p className="hero-description">{t("contact.heroDesc")}</p>
         </div>
       </section>
 
-      {/* GŁÓWNA TREŚĆ KONTAKTU */}
       <div className="contact-grid">
-        {/* Szczegóły kontaktowe */}
         <div className="contact-details">
           <div className="detail-block">
-            <h2>Lokalizacja</h2>
+            <h2>{t("contact.locationHeading")}</h2>
             <p>ul. Smakowita 12</p>
-            <p>31-001 Kraków, Polska</p>
+            <p>{t("contact.cityCountry")}</p>
           </div>
 
           <div className="detail-block">
-            <h2>Godziny otwarcia</h2>
+            <h2>{t("contact.hoursHeading")}</h2>
             {!hoursLoaded ? (
-              <p>Ładowanie godzin otwarcia...</p>
+              <p>{t("common.loadingOpeningHours")}</p>
             ) : openingHours.length > 0 ? (
               openingHours.map((row) => (
                 <p key={row.id}>
-                  {row.days_label}:{" "}
+                  {translateDaysLabel(row.days_label, t)}:{" "}
                   {row.open_time && row.close_time
                     ? `${String(row.open_time).slice(0, 5)} — ${String(row.close_time).slice(0, 5)}`
-                    : "Zamknięte"}
+                    : t("common.closed")}
                 </p>
               ))
             ) : (
-              <p>Brak danych o godzinach otwarcia.</p>
+              <p>{t("common.noOpeningHours")}</p>
             )}
           </div>
 
           <div className="detail-block">
-            <h2>Bezpośredni kontakt</h2>
+            <h2>{t("contact.directHeading")}</h2>
             <p>
-              Telefon: <a href="tel:+48123456789">+48 123 456 789</a>
+              {t("contact.phoneLabel")} <a href="tel:+48123456789">+48 123 456 789</a>
             </p>
             <p>
-              E-mail:{" "}
+              {t("contact.emailLabel")}{" "}
               <a href="mailto:kontakt@osteriadelsole.pl">
                 kontakt@osteriadelsole.pl
               </a>
@@ -82,47 +79,46 @@ export default function Kontakt() {
           </div>
         </div>
 
-        {/* Formularz kontaktowy */}
         <div className="form-section">
-          <h2>Formularz kontaktowy</h2>
+          <h2>{t("contact.formHeading")}</h2>
           <form className="contact-form">
             <div className="form-row">
               <div className="form-group">
-                <label>Imię i Nazwisko *</label>
+                <label>{t("contact.nameLabel")}</label>
                 <input type="text" required />
               </div>
               <div className="form-group">
-                <label>Adres E-mail *</label>
+                <label>{t("contact.emailInputLabel")}</label>
                 <input type="email" required />
               </div>
             </div>
 
             <div className="form-row">
               <div className="form-group">
-                <label>Numer telefonu</label>
+                <label>{t("contact.phoneInputLabel")}</label>
                 <input type="tel" />
               </div>
               <div className="form-group">
-                <label>Temat wiadomości *</label>
+                <label>{t("contact.topicLabel")}</label>
                 <select required defaultValue="">
                   <option value="" disabled>
-                    Wybierz temat...
+                    {t("contact.topicPlaceholder")}
                   </option>
-                  <option value="rezerwacja">Rezerwacja stolika</option>
-                  <option value="wydarzenie">Prywatne wydarzenie</option>
-                  <option value="opinia">Opinie, sugestie lub skargi</option>
-                  <option value="ogolne">Zapytanie ogólne</option>
+                  <option value="rezerwacja">{t("contact.topicReservation")}</option>
+                  <option value="wydarzenie">{t("contact.topicEvent")}</option>
+                  <option value="opinia">{t("contact.topicFeedback")}</option>
+                  <option value="ogolne">{t("contact.topicGeneral")}</option>
                 </select>
               </div>
             </div>
 
             <div className="form-group">
-              <label>Treść wiadomości *</label>
+              <label>{t("contact.messageLabel")}</label>
               <textarea rows={5} required />
             </div>
 
             <button type="submit" className="submit-button">
-              Wyślij wiadomość
+              {t("contact.submit")}
             </button>
           </form>
         </div>

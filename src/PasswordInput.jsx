@@ -1,7 +1,10 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 
 export default function PasswordInput({ className = "", ...props }) {
+    const { t } = useTranslation();
     const [isVisible, setIsVisible] = useState(false);
+    const toggleLabel = isVisible ? t("common.hidePassword") : t("common.showPassword");
 
     return (
         <div className="password-input-wrapper">
@@ -14,9 +17,9 @@ export default function PasswordInput({ className = "", ...props }) {
                 type="button"
                 className="password-toggle-btn"
                 onClick={() => setIsVisible((prev) => !prev)}
-                aria-label={isVisible ? "Ukryj hasło" : "Pokaż hasło"}
+                aria-label={toggleLabel}
                 aria-pressed={isVisible}
-                title={isVisible ? "Ukryj hasło" : "Pokaż hasło"}
+                title={toggleLabel}
             >
                 {isVisible ? (
                     /* Przekreślone oko (ukryj) */

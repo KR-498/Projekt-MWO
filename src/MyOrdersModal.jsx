@@ -1,7 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from './AuthContext';
+import { translateDishName, translatePrepTimeLabel } from './i18n';
 
 export default function MyOrdersModal({ isOpen, onClose }) {
+    const { t } = useTranslation();
     const { token } = useAuth();
     const [orders, setOrders] = useState([]);
     const [loading, setLoading] = useState(false);
@@ -37,7 +40,7 @@ export default function MyOrdersModal({ isOpen, onClose }) {
             });
             const data = await res.json();
             if (!res.ok) {
-                throw new Error(data.error || 'Nie udało się pobrać zamówień.');
+                throw new Error(data.error || t('orders.fetchError'));
             }
             setOrders(Array.isArray(data) ? data : []);
         } catch (err) {
@@ -45,7 +48,7 @@ export default function MyOrdersModal({ isOpen, onClose }) {
         } finally {
             setLoading(false);
         }
-    }, [token]);
+    }, [token, t]);
 
     useEffect(() => {
         if (isOpen) {
@@ -56,9 +59,15 @@ export default function MyOrdersModal({ isOpen, onClose }) {
 
     if (!isOpen) return null;
 
+    const currencyLabel = t('common.currency');
+
     const handleCancelOrder = async (order) => {
         const confirmed = window.confirm(
-            `Czy na pewno chcesz odwołać zamówienie nr #${order.id} zaplanowane na ${order.scheduled_date} o godz. ${order.scheduled_time}?`
+            t('orders.confirmCancel', {
+                id: order.id,
+                date: order.scheduled_date,
+                time: order.scheduled_time,
+            })
         );
         if (!confirmed) return;
 
@@ -75,9 +84,9 @@ export default function MyOrdersModal({ isOpen, onClose }) {
             });
             const data = await res.json();
             if (!res.ok) {
-                throw new Error(data.error || 'Nie udało się odwołać zamówienia.');
+                throw new Error(data.error || t('orders.cancelError'));
             }
-            setActionMsg(data.message || `Zamówienie #${order.id} zostało odwołane.`);
+            setActionMsg(t('orders.cancelSuccess', { id: order.id }));
             await fetchMyOrders();
         } catch (err) {
             setError(err.message);
@@ -104,28 +113,28 @@ export default function MyOrdersModal({ isOpen, onClose }) {
         switch (String(status || 'pending').toLowerCase()) {
             case 'cancelled':
                 return {
-                    text: 'Odwołane',
+                    text: t('orders.statusCancelled'),
                     color: isDark ? '#ff8a80' : '#b3261e',
                     bg: isDark ? 'rgba(179, 38, 30, 0.22)' : '#fdecea',
                     border: isDark ? 'rgba(255, 138, 128, 0.35)' : 'transparent',
                 };
             case 'completed':
                 return {
-                    text: 'Zrealizowane',
+                    text: t('orders.statusCompleted'),
                     color: isDark ? '#81c784' : '#2e7d32',
                     bg: isDark ? 'rgba(46, 125, 50, 0.22)' : '#edf7ed',
                     border: isDark ? 'rgba(129, 199, 132, 0.35)' : 'transparent',
                 };
             case 'confirmed':
                 return {
-                    text: 'Potwierdzone',
+                    text: t('orders.statusConfirmed'),
                     color: isDark ? '#81c784' : '#2e7d32',
                     bg: isDark ? 'rgba(46, 125, 50, 0.22)' : '#edf7ed',
                     border: isDark ? 'rgba(129, 199, 132, 0.35)' : 'transparent',
                 };
             default:
                 return {
-                    text: 'Przyjęte do realizacji',
+                    text: t('orders.statusPending'),
                     color: isDark ? '#f2b8c6' : '#6e1e2b',
                     bg: isDark ? 'rgba(110, 30, 43, 0.32)' : '#f7eff0',
                     border: isDark ? 'rgba(242, 184, 198, 0.32)' : 'transparent',
@@ -166,7 +175,7 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                 <button
                     type="button"
                     onClick={onClose}
-                    aria-label="Zamknij"
+                    aria-label={t('common.close')}
                     style={{
                         position: 'absolute',
                         top: '1rem',
@@ -189,7 +198,7 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                         textAlign: 'center',
                     }}
                 >
-                    Moje zamówienia
+                    {t('orders.title')}
                 </h2>
 
                 <div className="cart-planning__toggle" style={{ marginBottom: '1.25rem' }}>
@@ -198,14 +207,14 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                         className={`toggle-btn ${activeTab === 'upcoming' ? 'active' : ''}`}
                         onClick={() => setActiveTab('upcoming')}
                     >
-                        Trwające ({upcomingOrders.length})
+                        {t('orders.tabUpcoming', { count: upcomingOrders.length })}
                     </button>
                     <button
                         type="button"
                         className={`toggle-btn ${activeTab === 'past' ? 'active' : ''}`}
                         onClick={() => setActiveTab('past')}
                     >
-                        Historia / Odwołane ({pastOrders.length})
+                        {t('orders.tabPast', { count: pastOrders.length })}
                     </button>
                 </div>
 
@@ -221,13 +230,13 @@ export default function MyOrdersModal({ isOpen, onClose }) {
 
                 {loading ? (
                     <p style={{ textAlign: 'center', color: 'var(--muted)', padding: '2rem 0' }}>
-                        Wczytywanie Twoich zamówień...
+                        {t('orders.loading')}
                     </p>
                 ) : displayedOrders.length === 0 ? (
                     <p style={{ textAlign: 'center', color: 'var(--muted)', padding: '2rem 0' }}>
                         {activeTab === 'upcoming'
-                            ? 'Nie masz obecnie żadnych nadchodzących zamówień.'
-                            : 'Brak wcześniejszych lub odwołanych zamówień.'}
+                            ? t('orders.emptyUpcoming')
+                            : t('orders.emptyPast')}
                     </p>
                 ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -257,7 +266,7 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                                     >
                                         <div>
                                             <strong style={{ fontSize: '1rem', color: 'var(--ink)' }}>
-                                                Zamówienie #{order.id}
+                                                {t('orders.orderNumber', { id: order.id })}
                                             </strong>
                                             {order.is_catering && (
                                                 <span
@@ -272,15 +281,19 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                                                         letterSpacing: '0.06em',
                                                     }}
                                                 >
-                                                    Katering
+                                                    {t('orders.cateringBadge')}
                                                 </span>
                                             )}
                                             <div style={{ fontSize: '0.82rem', color: 'var(--muted)', marginTop: '0.2rem' }}>
-                                                Termin: <strong style={{ color: 'var(--ink)' }}>{order.scheduled_date}</strong> o godz.{' '}
+                                                {t('orders.scheduledFor')} <strong style={{ color: 'var(--ink)' }}>{order.scheduled_date}</strong>{' '}
+                                                {t('orders.atTime')}{' '}
                                                 <strong style={{ color: 'var(--ink)' }}>{order.scheduled_time}</strong> •{' '}
                                                 {order.delivery_type === 'delivery'
-                                                    ? `Dostawa (${order.delivery_street}, ${order.delivery_city})`
-                                                    : 'Odbiór osobisty'}
+                                                    ? t('orders.deliveryTo', {
+                                                        street: order.delivery_street,
+                                                        city: order.delivery_city,
+                                                    })
+                                                    : t('orders.pickup')}
                                             </div>
                                         </div>
 
@@ -312,7 +325,7 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                                                 }}
                                             >
                                                 <span>
-                                                    {item.dish_name} <strong>× {item.quantity}</strong>
+                                                    {translateDishName(item.dish_name)} <strong>× {item.quantity}</strong>
                                                     {item.special_notes && (
                                                         <em style={{ color: 'var(--muted)', marginLeft: '0.4rem' }}>
                                                             ({item.special_notes})
@@ -320,7 +333,7 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                                                     )}
                                                 </span>
                                                 <span style={{ color: 'var(--ink)' }}>
-                                                    {(Number(item.price) * Number(item.quantity)).toFixed(2)} zł
+                                                    {(Number(item.price) * Number(item.quantity)).toFixed(2)} {currencyLabel}
                                                 </span>
                                             </li>
                                         ))}
@@ -338,10 +351,11 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                                         }}
                                     >
                                         <div style={{ fontSize: '0.92rem', color: 'var(--ink)' }}>
-                                            Razem: <strong>{Number(order.total_price).toFixed(2)} zł</strong>
+                                            {t('orders.totalLabel')}{' '}
+                                            <strong>{Number(order.total_price).toFixed(2)} {currencyLabel}</strong>
                                             {Number(order.delivery_fee) > 0 && (
                                                 <small style={{ color: 'var(--muted)', marginLeft: '0.35rem' }}>
-                                                    (w tym dostawa {Number(order.delivery_fee).toFixed(2)} zł)
+                                                    {t('orders.includingDelivery', { fee: Number(order.delivery_fee).toFixed(2) })}
                                                 </small>
                                             )}
                                         </div>
@@ -354,11 +368,13 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                                                     disabled={cancellingId === order.id}
                                                     style={cancelButtonStyle}
                                                 >
-                                                    {cancellingId === order.id ? 'Odwoływanie...' : 'Odwołaj zamówienie'}
+                                                    {cancellingId === order.id ? t('orders.cancelling') : t('orders.cancelBtn')}
                                                 </button>
                                             ) : (
                                                 <span style={{ fontSize: '0.74rem', color: 'var(--muted)' }}>
-                                                    Odwołanie możliwe najpóźniej {order.requiredCancelLabel} przed realizacją
+                                                    {t('orders.cancelDeadlineInfo', {
+                                                        time: translatePrepTimeLabel(order.requiredCancelLabel),
+                                                    })}
                                                 </span>
                                             )
                                         )}

@@ -29,7 +29,7 @@ function AppContent() {
 
     return (
         <>
-            <div className="floating-switches notranslate" translate="no">
+            <div className="floating-switches">
                 <ThemeSwitch />
                 <LanguageSwitch />
             </div>
