@@ -2545,6 +2545,7 @@ body.subpage .lang-switch .lang-switch__option.is-active {
   align-items: center;
   gap: 0.5rem;
   font-size: 0.9rem;
+  color: var(--ink);
   cursor: pointer;
 }
 
@@ -2566,7 +2567,12 @@ body.subpage .lang-switch .lang-switch__option.is-active {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface-card);
-  transition: background-color 0.25s ease, border-color 0.25s ease;
+  transition: background-color 0.25s ease, border-color 0.25s ease, transform 0.2s ease;
+}
+
+.ranking-item:hover {
+  border-color: var(--burgundy-text);
+  background: var(--surface);
 }
 
 .ranking-badge {
@@ -2579,21 +2585,31 @@ body.subpage .lang-switch .lang-switch__option.is-active {
   font-weight: 700;
   font-size: 0.95rem;
   background: var(--sand);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+[data-theme="dark"] .ranking-badge:not(.ranking-badge--top1):not(.ranking-badge--top2):not(.ranking-badge--top3) {
+  background: #332a24;
+  border-color: rgba(245, 237, 227, 0.24);
   color: var(--ink);
 }
 
 .ranking-badge--top1 {
   background: #d4af37;
+  border-color: #d4af37;
   color: #fff;
 }
 
 .ranking-badge--top2 {
   background: #a8a9ad;
+  border-color: #a8a9ad;
   color: #fff;
 }
 
 .ranking-badge--top3 {
   background: #cd7f32;
+  border-color: #cd7f32;
   color: #fff;
 }
 
@@ -2602,23 +2618,59 @@ body.subpage .lang-switch .lang-switch__option.is-active {
   height: 84px;
   object-fit: cover;
   border-radius: 10px;
+  border: 1px solid var(--line);
 }
 
 .ranking-item__top {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.6rem;
+  gap: 0.55rem;
 }
 
 .ranking-item__top h3 {
   margin: 0;
+  color: var(--ink);
+}
+
+/* Wyraźne pigułki kategorii w rankingu */
+.ranking-item__top .tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.24rem 0.62rem;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.11em;
+  line-height: 1.2;
+  background: var(--sand);
+  border: 1px solid var(--line);
+  color: var(--burgundy-text);
+}
+
+[data-theme="dark"] .ranking-item__top .tag {
+  background: rgba(235, 154, 166, 0.16);
+  border-color: rgba(235, 154, 166, 0.42);
+  color: #f6b6bf;
+}
+
+/* Wyróżniona etykieta Menu dziecięcego */
+.ranking-item__top .tag.ranking-item__kids-tag {
+  background: rgba(110, 30, 43, 0.12);
+  border-color: rgba(110, 30, 43, 0.32);
+  color: var(--burgundy);
+}
+
+[data-theme="dark"] .ranking-item__top .tag.ranking-item__kids-tag {
+  background: rgba(229, 190, 138, 0.18);
+  border-color: rgba(229, 190, 138, 0.48);
+  color: var(--gold);
 }
 
 .ranking-item__desc {
-  margin: 0.35rem 0 0.5rem;
+  margin: 0.4rem 0 0.5rem;
   font-size: 0.92rem;
-  opacity: 0.85;
+  color: var(--muted);
 }
 
 .ranking-item__score {
@@ -2628,7 +2680,7 @@ body.subpage .lang-switch .lang-switch__option.is-active {
 
 .ranking-item__no-score {
   font-size: 0.88rem;
-  opacity: 0.65;
+  color: var(--muted);
 }
 
 .ranking-item__actions {
@@ -2639,17 +2691,23 @@ body.subpage .lang-switch .lang-switch__option.is-active {
 }
 
 .ranking-item__btn {
-  padding: 0.45rem 0.9rem;
+  padding: 0.48rem 0.95rem;
   border: none;
   border-radius: 8px;
   background: var(--burgundy);
   color: #fff;
   font-size: 0.85rem;
+  font-weight: 500;
   cursor: pointer;
+  transition: background-color 0.2s ease, transform 0.15s ease;
 }
 
 .ranking-item__btn:hover {
-  opacity: 0.92;
+  background: var(--wine-dark);
+}
+
+[data-theme="dark"] .ranking-item__btn:hover {
+  background: #a83244;
 }
 
 @media (max-width: 700px) {
@@ -3293,4 +3351,53 @@ body.subpage .nav-orders-btn:hover {
     padding: 0 0.6rem;
     font-size: 0.64rem;
   }
+}
+
+/* ==========================================
+   POLE HASŁA Z PRZYCISKIEM PODGLĄDU (OCZKO)
+   ========================================== */
+.password-input-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.password-input-wrapper input {
+  width: 100%;
+  padding-right: 2.6rem !important;
+}
+
+/* Ukrycie wbudowanego przycisku podglądu w Microsoft Edge */
+.password-input-wrapper input::-ms-reveal,
+.password-input-wrapper input::-ms-clear {
+  display: none;
+}
+
+.password-toggle-btn {
+  position: absolute;
+  right: 0.65rem;
+  top: 50%;
+  transform: translateY(-50%);
+  background: transparent;
+  border: none;
+  padding: 0.25rem;
+  margin: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  transition: color 0.2s ease, transform 0.15s ease;
+  line-height: 1;
+}
+
+.password-toggle-btn:hover,
+.password-toggle-btn:focus-visible {
+  color: var(--burgundy-text);
+}
+
+.password-toggle-btn:active {
+  transform: translateY(-50%) scale(0.92);
 }

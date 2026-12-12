@@ -312,13 +312,7 @@ export default function Ranking() {
                               <h3>{dish.name}</h3>
                               <span className="tag">{dish.category_name}</span>
                               {isKidsDish && (
-                                  <span
-                                      className="tag"
-                                      style={{
-                                        background: "rgba(110, 30, 43, 0.14)",
-                                        color: "var(--burgundy)",
-                                      }}
-                                  >
+                                  <span className="tag ranking-item__kids-tag">
                             Menu dziecięce
                           </span>
                               )}
