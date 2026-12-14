@@ -606,6 +606,48 @@ h2 {
 .form__note { text-align: center; font-size: 0.65rem; color: var(--muted); margin: 1rem 0 0; }
 .success { margin: 1.2rem 0 0; padding: 1rem; background: var(--success-bg); color: var(--success-text); border-left: 3px solid var(--olive); font-size: 0.85rem; animation: fade 0.5s ease; }
 
+.reservation-confirmation {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.85rem;
+  border-radius: 0 6px 6px 0;
+}
+
+.reservation-confirmation__text {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.reservation-pdf-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.62rem 1.05rem;
+  background: var(--burgundy);
+  color: #ffffff;
+  border: 1px solid var(--burgundy);
+  border-radius: 5px;
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+}
+
+.reservation-pdf-btn:hover:not(:disabled) {
+  background: var(--wine-dark);
+  border-color: var(--wine-dark);
+  transform: translateY(-1px);
+}
+
+.reservation-pdf-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
 /* --- STOPKA ADRESOWA (FIND) --- */
 .find {
   display: grid;

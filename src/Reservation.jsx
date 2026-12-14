@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { getOpeningHoursForDate } from "./openingHoursUtils";
 import PhonePrefixSelect from "./PhonePrefixSelect";
+import { downloadReservationPdf } from "./reservationPdf";
 
 function getTodayDateString() {
   const now = new Date();
@@ -26,7 +27,7 @@ function timeToMinutes(timeStr) {
 }
 
 export default function Reservation() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [selectedDate, setSelectedDate] = useState("");
   const [phonePrefix, setPhonePrefix] = useState("+48");
   const [customPrefix, setCustomPrefix] = useState("+");
@@ -34,6 +35,8 @@ export default function Reservation() {
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [assignedTable, setAssignedTable] = useState(null);
   const [confirmedEmail, setConfirmedEmail] = useState("");
+  const [lastReservation, setLastReservation] = useState(null);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [openingHoursRows, setOpeningHoursRows] = useState([]);
@@ -114,6 +117,7 @@ export default function Reservation() {
     setIsSubmitted(false);
     setAssignedTable(null);
     setConfirmedEmail("");
+    setLastReservation(null);
 
     const form = e.currentTarget;
     const formData = new FormData(form);
@@ -188,8 +192,23 @@ export default function Reservation() {
         throw new Error(data.error || t("reservation.errSaveFailed"));
       }
 
-      setAssignedTable(data.reservation?.table_number ?? null);
-      setConfirmedEmail(data.reservation?.email || String(payload.email || ""));
+      const tableNum = data.reservation?.table_number ?? null;
+      const emailConfirmed =
+        data.reservation?.email || String(payload.email || "");
+
+      setAssignedTable(tableNum);
+      setConfirmedEmail(emailConfirmed);
+      setLastReservation({
+        id: data.reservation?.id ?? null,
+        name: String(payload.name || data.reservation?.name || "").trim(),
+        email: String(emailConfirmed).trim(),
+        phone: String(payload.phone || data.reservation?.phone || "").trim(),
+        date: String(dateVal),
+        time: String(timeVal || "").slice(0, 5),
+        guests: Number(payload.guests) || 1,
+        tableNumber: tableNum,
+        createdAt: new Date().toISOString(),
+      });
       setIsSubmitted(true);
       form.reset();
       setSelectedDate("");
@@ -200,6 +219,23 @@ export default function Reservation() {
       setError(err.message || t("common.serverError"));
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!lastReservation || isGeneratingPdf) return;
+    setIsGeneratingPdf(true);
+    try {
+      await downloadReservationPdf(
+        lastReservation,
+        t,
+        i18n.language === "en" ? "en" : "pl",
+      );
+    } catch (err) {
+      console.error("Błąd generowania PDF:", err);
+      setError(t("reservation.pdfError"));
+    } finally {
+      setIsGeneratingPdf(false);
     }
   };
 
@@ -356,24 +392,55 @@ export default function Reservation() {
             )}
 
             {isSubmitted && (
-              <p
-                className="success"
+              <div
+                className="success reservation-confirmation"
                 id="potwierdzenie"
                 role="status"
-                style={{ display: "block" }}
               >
-                {t("reservation.successAccepted")}
-                {assignedTable
-                  ? t("reservation.successTable", { table: assignedTable })
-                  : "."}
-                {confirmedEmail && (
-                  <>
-                    {" "}
-                    {t("reservation.successEmailSent")}{" "}
-                    <strong>{confirmedEmail}</strong>.
-                  </>
+                <p className="reservation-confirmation__text">
+                  {t("reservation.successAccepted")}
+                  {assignedTable
+                    ? t("reservation.successTable", { table: assignedTable })
+                    : "."}
+                  {confirmedEmail && (
+                    <>
+                      {" "}
+                      {t("reservation.successEmailSent")}{" "}
+                      <strong>{confirmedEmail}</strong>.
+                    </>
+                  )}
+                </p>
+
+                {lastReservation && (
+                  <button
+                    type="button"
+                    className="reservation-pdf-btn"
+                    onClick={handleDownloadPdf}
+                    disabled={isGeneratingPdf}
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="16"
+                      height="16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                      <polyline points="7 10 12 15 17 10" />
+                      <line x1="12" y1="15" x2="12" y2="3" />
+                    </svg>
+                    <span>
+                      {isGeneratingPdf
+                        ? t("reservation.downloadingPdf")
+                        : t("reservation.downloadPdfBtn")}
+                    </span>
+                  </button>
                 )}
-              </p>
+              </div>
             )}
           </form>
         </div>
