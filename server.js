@@ -5,20 +5,9 @@ import dotenv from "dotenv";
 import nodemailer from "nodemailer";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import fs from "node:fs/promises";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import crypto from "node:crypto";
 
 dotenv.config();
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DISHES_UPLOAD_DIR = path.join(__dirname, "public", "res", "dishes");
-const CHILD_DISHES_UPLOAD_DIR = path.join(
-    __dirname,
-    "public",
-    "res",
-    "child_dishes",
-);
 
 const JWT_SECRET = process.env.JWT_SECRET || "domyslny_sekretny_klucz_dev";
 const app = express();
@@ -33,6 +22,68 @@ const pool = new pg.Pool({
   ssl: {
     rejectUnauthorized: false,
   },
+});
+
+async function ensureDishImagesTable() {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS dish_images (
+        id SERIAL PRIMARY KEY,
+        file_name VARCHAR(150),
+        mime_type VARCHAR(50) NOT NULL,
+        image_data BYTEA NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+  } catch (err) {
+    console.error("Błąd weryfikacji tabeli dish_images:", err.message);
+  }
+}
+
+ensureDishImagesTable();
+
+function resolveDishImageUrl(req, rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string") return rawUrl;
+  const trimmed = rawUrl.trim();
+  if (trimmed.startsWith("/api/dish-images/")) {
+    return `${req.protocol}://${req.get("host")}${trimmed}`;
+  }
+  return trimmed;
+}
+
+function formatDishRow(req, row) {
+  if (!row) return row;
+  return {
+    ...row,
+    image_url: resolveDishImageUrl(req, row.image_url),
+  };
+}
+
+// Serwowanie zdjęć posiłków bezpośrednio z tabeli dish_images w bazie Neon PostgreSQL
+app.get("/api/dish-images/:id", async (req, res) => {
+  const imageId = Number(req.params.id);
+  if (!Number.isInteger(imageId) || imageId <= 0) {
+    return res.status(400).send("Nieprawidłowe ID zdjęcia.");
+  }
+
+  try {
+    const result = await pool.query(
+        "SELECT mime_type, image_data FROM dish_images WHERE id = $1",
+        [imageId],
+    );
+    const row = result.rows.at(0);
+    if (!row || !row.image_data) {
+      return res.status(404).send("Nie znaleziono zdjęcia.");
+    }
+
+    res.setHeader("Content-Type", row.mime_type || "image/jpeg");
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("Content-Length", row.image_data.length);
+    return res.send(row.image_data);
+  } catch (err) {
+    console.error("Błąd pobierania zdjęcia z bazy:", err.message);
+    return res.status(500).send("Błąd serwera podczas pobierania zdjęcia.");
+  }
 });
 
 const translationMemoryCache = new Map();
@@ -118,7 +169,7 @@ app.get("/api/dishes", async (req, res) => {
       ORDER BY c.display_order, d.id;
     `;
     const result = await pool.query(query);
-    res.json(result.rows);
+    res.json(result.rows.map((row) => formatDishRow(req, row)));
   } catch (err) {
     console.error("Błąd połączenia z bazą w chmurze:", err.message);
     res.status(500).json({ error: "Błąd serwera podczas pobierania menu" });
@@ -182,7 +233,7 @@ app.get("/api/child-dishes", async (req, res) => {
       ORDER BY cdc.display_order, cd.id;
     `;
     const result = await pool.query(query);
-    res.json(result.rows);
+    res.json(result.rows.map((row) => formatDishRow(req, row)));
   } catch (err) {
     console.error("Błąd pobierania menu dziecięcego:", err.message);
     res.status(500).json({ error: "Błąd serwera podczas pobierania menu dziecięcego" });
@@ -557,7 +608,7 @@ function slugifyDishName(name) {
   );
 }
 
-async function saveUploadedDishImage(imageData, dishName, isKids = false) {
+async function saveUploadedDishImage(imageData, dishName, dbQueryable = pool) {
   const match = imageData.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
   if (!match) {
     const err = new Error("Nieprawidłowy format przesłanego pliku graficznego.");
@@ -565,14 +616,15 @@ async function saveUploadedDishImage(imageData, dishName, isKids = false) {
     throw err;
   }
 
-  const mimeType = match[1].toLowerCase();
-  const ext = IMAGE_MIME_TO_EXT[mimeType];
+  const rawMime = match[1].toLowerCase();
+  const ext = IMAGE_MIME_TO_EXT[rawMime];
   if (!ext) {
     const err = new Error("Dozwolone formaty zdjęć to: JPG, PNG, WEBP oraz AVIF.");
     err.statusCode = 400;
     throw err;
   }
 
+  const normalizedMime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
   const buffer = Buffer.from(match[2], "base64");
   if (buffer.length === 0 || buffer.length > 6 * 1024 * 1024) {
     const err = new Error("Rozmiar zdjęcia nie może przekraczać 6 MB.");
@@ -580,47 +632,36 @@ async function saveUploadedDishImage(imageData, dishName, isKids = false) {
     throw err;
   }
 
-  const targetDir = isKids ? CHILD_DISHES_UPLOAD_DIR : DISHES_UPLOAD_DIR;
-  const publicPrefix = isKids ? "/res/child_dishes" : "/res/dishes";
-
-  await fs.mkdir(targetDir, { recursive: true });
   const fileName = `${slugifyDishName(dishName)}-${Date.now()}${ext}`;
-  await fs.writeFile(path.join(targetDir, fileName), buffer);
-  return `${publicPrefix}/${fileName}`;
+  const insertImg = await dbQueryable.query(
+      `INSERT INTO dish_images (file_name, mime_type, image_data)
+       VALUES ($1, $2, $3)
+         RETURNING id`,
+      [fileName, normalizedMime, buffer],
+  );
+  return `/api/dish-images/${insertImg.rows[0].id}`;
 }
 
-async function deleteDishImageFileIfUnused(imageUrl, dbQueryable = pool) {
+async function deleteStoredDishImageIfUnused(imageUrl, dbQueryable = pool) {
   if (!imageUrl || typeof imageUrl !== "string") return;
 
-  const cleanRel = imageUrl
-      .trim()
-      .split(/[?#]/)[0]
-      .replace(/\\/g, "/")
-      .replace(/^\/+/, "");
-
-  const match = cleanRel.match(/^res\/(dishes|child_dishes)\/([^/]+)$/);
+  const cleanUrl = imageUrl.trim().split(/[?#]/)[0];
+  const match = cleanUrl.match(/\/api\/dish-images\/(\d+)$/);
   if (!match) return;
 
-  const folder = match[1];
-  const fileName = match[2];
-  if (!fileName || fileName === "." || fileName === "..") return;
+  const imageId = Number(match[1]);
+  if (!Number.isInteger(imageId) || imageId <= 0) return;
 
-  const uploadsRoot = path.resolve(
-      folder === "child_dishes" ? CHILD_DISHES_UPLOAD_DIR : DISHES_UPLOAD_DIR,
-  );
-  const targetPath = path.resolve(uploadsRoot, fileName);
-  if (path.dirname(targetPath) !== uploadsRoot) return;
-
-  const withSlash = `/res/${folder}/${fileName}`;
-  const withoutSlash = `res/${folder}/${fileName}`;
+  const relPath = `/api/dish-images/${imageId}`;
+  const absPattern = `%://%/api/dish-images/${imageId}`;
 
   try {
     const usageDishes = await dbQueryable.query(
         `SELECT COUNT(*)::int AS cnt
          FROM dishes
          WHERE is_available = TRUE
-           AND (image_url = $1 OR image_url = $2)`,
-        [withSlash, withoutSlash],
+           AND (image_url = $1 OR image_url LIKE $2)`,
+        [relPath, absPattern],
     );
     if ((usageDishes.rows[0]?.cnt ?? 0) > 0) {
       return;
@@ -631,8 +672,8 @@ async function deleteDishImageFileIfUnused(imageUrl, dbQueryable = pool) {
           `SELECT COUNT(*)::int AS cnt
            FROM child_dishes
            WHERE is_available = TRUE
-             AND (image_url = $1 OR image_url = $2)`,
-          [withSlash, withoutSlash],
+             AND (image_url = $1 OR image_url LIKE $2)`,
+          [relPath, absPattern],
       );
       if ((usageChild.rows[0]?.cnt ?? 0) > 0) {
         return;
@@ -641,14 +682,12 @@ async function deleteDishImageFileIfUnused(imageUrl, dbQueryable = pool) {
       // Ignorujemy, jeśli tabela child_dishes jeszcze nie istnieje
     }
 
-    await fs.unlink(targetPath);
+    await dbQueryable.query("DELETE FROM dish_images WHERE id = $1", [imageId]);
   } catch (err) {
-    if (err.code !== "ENOENT") {
-      console.error(
-          `Nie udało się usunąć pliku zdjęcia (${fileName}):`,
-          err.message,
-      );
-    }
+    console.error(
+        `Nie udało się usunąć zdjęcia #${imageId} z tabeli dish_images:`,
+        err.message,
+    );
   }
 }
 
@@ -703,11 +742,7 @@ app.post("/api/dishes", requireAuth, requireAdmin, async (req, res) => {
       return res.status(404).json({ error: "Wybrana kategoria nie istnieje." });
     }
 
-    const savedImagePath = await saveUploadedDishImage(
-        image_data,
-        trimmedName,
-        false,
-    );
+    const savedImagePath = await saveUploadedDishImage(image_data, trimmedName);
 
     const insertRes = await pool.query(
         `INSERT INTO dishes (category_id, name, description, price, tag, is_available, image_url)
@@ -723,11 +758,11 @@ app.post("/api/dishes", requireAuth, requireAdmin, async (req, res) => {
         ],
     );
 
-    const createdDish = {
+    const createdDish = formatDishRow(req, {
       ...insertRes.rows[0],
       category_name: catCheck.rows[0].name,
       display_order: catCheck.rows[0].display_order,
-    };
+    });
 
     res.status(201).json({
       success: true,
@@ -814,11 +849,7 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
 
     let nextImageUrl = existing.image_url;
     if (image_data && typeof image_data === "string") {
-      nextImageUrl = await saveUploadedDishImage(
-          image_data,
-          trimmedName,
-          false,
-      );
+      nextImageUrl = await saveUploadedDishImage(image_data, trimmedName);
     }
 
     if (!nextImageUrl) {
@@ -858,14 +889,14 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
     }
 
     if (nextImageUrl !== existing.image_url) {
-      await deleteDishImageFileIfUnused(existing.image_url, pool);
+      await deleteStoredDishImageIfUnused(existing.image_url, pool);
     }
 
-    const updatedDish = {
+    const updatedDish = formatDishRow(req, {
       ...updateRes.rows[0],
       category_name: catCheck.rows[0].name,
       display_order: catCheck.rows[0].display_order,
-    };
+    });
 
     res.json({
       success: true,
@@ -928,7 +959,7 @@ app.delete("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
     }
 
     await client.query("COMMIT");
-    await deleteDishImageFileIfUnused(deletedRow.image_url, client);
+    await deleteStoredDishImageIfUnused(deletedRow.image_url, client);
 
     res.json({
       success: true,
@@ -998,11 +1029,7 @@ app.post("/api/child-dishes", requireAuth, requireAdmin, async (req, res) => {
       return res.status(404).json({ error: "Wybrana kategoria nie istnieje." });
     }
 
-    const savedImagePath = await saveUploadedDishImage(
-        image_data,
-        trimmedName,
-        true,
-    );
+    const savedImagePath = await saveUploadedDishImage(image_data, trimmedName);
 
     const insertRes = await pool.query(
         `INSERT INTO child_dishes (category_id, name, description, price, tag, is_available, image_url)
@@ -1018,11 +1045,11 @@ app.post("/api/child-dishes", requireAuth, requireAdmin, async (req, res) => {
         ],
     );
 
-    const createdDish = {
+    const createdDish = formatDishRow(req, {
       ...insertRes.rows[0],
       category_name: catCheck.rows[0].name,
       display_order: catCheck.rows[0].display_order,
-    };
+    });
 
     res.status(201).json({
       success: true,
@@ -1131,11 +1158,7 @@ app.patch(
 
         let nextImageUrl = existing.image_url;
         if (image_data && typeof image_data === "string") {
-          nextImageUrl = await saveUploadedDishImage(
-              image_data,
-              trimmedName,
-              true,
-          );
+          nextImageUrl = await saveUploadedDishImage(image_data, trimmedName);
         }
 
         if (!nextImageUrl) {
@@ -1177,14 +1200,14 @@ app.patch(
         }
 
         if (nextImageUrl !== existing.image_url) {
-          await deleteDishImageFileIfUnused(existing.image_url, pool);
+          await deleteStoredDishImageIfUnused(existing.image_url, pool);
         }
 
-        const updatedDish = {
+        const updatedDish = formatDishRow(req, {
           ...updateRes.rows[0],
           category_name: catCheck.rows[0].name,
           display_order: catCheck.rows[0].display_order,
-        };
+        });
 
         res.json({
           success: true,
@@ -1255,7 +1278,7 @@ app.delete(
         }
 
         await client.query("COMMIT");
-        await deleteDishImageFileIfUnused(deletedRow.image_url, client);
+        await deleteStoredDishImageIfUnused(deletedRow.image_url, client);
 
         res.json({
           success: true,
@@ -1275,8 +1298,126 @@ app.delete(
 );
 
 // ==========================================
-// AUTORYZACJA UŻYTKOWNIKÓW (users)
+// AUTORYZACJA UŻYTKOWNIKÓW (users) + CAPTCHA
 // ==========================================
+
+const CAPTCHA_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const CAPTCHA_TTL_MS = 5 * 60 * 1000; // 5 minut ważności
+const captchaChallenges = new Map();
+
+function cleanupExpiredCaptchas() {
+  const now = Date.now();
+  for (const [id, entry] of captchaChallenges.entries()) {
+    if (entry.expiresAt <= now) {
+      captchaChallenges.delete(id);
+    }
+  }
+  while (captchaChallenges.size > 2000) {
+    const oldestKey = captchaChallenges.keys().next().value;
+    if (!oldestKey) break;
+    captchaChallenges.delete(oldestKey);
+  }
+}
+
+function randomCaptchaChar() {
+  return CAPTCHA_CHARS[crypto.randomInt(0, CAPTCHA_CHARS.length)];
+}
+
+/**
+ * Generuje 6-znakowy kod CAPTCHA z dokładnie 21,37% szansy (2137 / 10000),
+ * że w kodzie pojawi się spójny ciąg "2137".
+ */
+function generateCaptchaCode() {
+  const include2137 = crypto.randomInt(0, 10000) < 2137;
+
+  if (include2137) {
+    const insertPos = crypto.randomInt(0, 3); // indeks 0, 1 lub 2 w 6-znakowym ciągu
+    const chars = [];
+    for (let i = 0; i < insertPos; i += 1) {
+      chars.push(randomCaptchaChar());
+    }
+    chars.push("2", "1", "3", "7");
+    while (chars.length < 6) {
+      chars.push(randomCaptchaChar());
+    }
+    return chars.join("");
+  }
+
+  let code = "";
+  do {
+    let candidate = "";
+    for (let i = 0; i < 6; i += 1) {
+      candidate += randomCaptchaChar();
+    }
+    code = candidate;
+  } while (code.includes("2137"));
+
+  return code;
+}
+
+function buildCaptchaSvgDataUrl(code) {
+  const width = 220;
+  const height = 64;
+  const palette = ["#6e1e2b", "#24201c", "#4f5436", "#511620", "#7a2332"];
+
+  let noiseLines = "";
+  for (let i = 0; i < 5; i += 1) {
+    const x1 = crypto.randomInt(4, 40);
+    const y1 = crypto.randomInt(8, height - 8);
+    const cx = crypto.randomInt(70, 150);
+    const cy = crypto.randomInt(4, height - 4);
+    const x2 = crypto.randomInt(width - 40, width - 4);
+    const y2 = crypto.randomInt(8, height - 8);
+    const stroke = palette[i % palette.length];
+    noiseLines += `<path d="M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}" fill="none" stroke="${stroke}" stroke-width="1.4" stroke-opacity="0.32" />`;
+  }
+
+  let noiseDots = "";
+  for (let i = 0; i < 28; i += 1) {
+    const cx = crypto.randomInt(6, width - 6);
+    const cy = crypto.randomInt(6, height - 6);
+    const r = (crypto.randomInt(10, 24) / 10).toFixed(1);
+    const fill = palette[i % palette.length];
+    noiseDots += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" fill-opacity="0.24" />`;
+  }
+
+  const lettersSvg = Array.from(code)
+      .map((ch, idx) => {
+        const x = 25 + idx * 31 + crypto.randomInt(-2, 3);
+        const y = 42 + crypto.randomInt(-4, 5);
+        const angle = crypto.randomInt(-16, 17);
+        const color = palette[(idx + crypto.randomInt(0, 2)) % palette.length];
+        return `<text x="${x}" y="${y}" fill="${color}" font-family="'Courier New', Georgia, monospace" font-size="29" font-weight="700" text-anchor="middle" transform="rotate(${angle} ${x} ${y - 8})">${ch}</text>`;
+      })
+      .join("");
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+    <rect width="100%" height="100%" rx="6" fill="#f3efe7" stroke="#d8cfc0" stroke-width="1.5" />
+    ${noiseDots}
+    ${noiseLines}
+    ${lettersSvg}
+  </svg>`;
+
+  return `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`;
+}
+
+// Pobranie nowego wyzwania CAPTCHA do rejestracji
+app.get("/api/auth/captcha", (_req, res) => {
+  cleanupExpiredCaptchas();
+  const code = generateCaptchaCode();
+  const captchaId = crypto.randomUUID();
+
+  captchaChallenges.set(captchaId, {
+    code,
+    expiresAt: Date.now() + CAPTCHA_TTL_MS,
+  });
+
+  res.setHeader("Cache-Control", "no-store");
+  res.json({
+    captchaId,
+    image: buildCaptchaSvgDataUrl(code),
+  });
+});
 
 const PASSWORD_RULES = [
   { id: "len", label: "minimum 8 znaków", test: (pwd) => pwd.length >= 8 },
@@ -1305,13 +1446,35 @@ function validatePasswordStrength(password) {
   return failedRule ? `Hasło nie spełnia wymagań: ${failedRule.label}.` : null;
 }
 
-// REJESTRACJA NOWEGO UŻYTKOWNIKA
+// REJESTRACJA NOWEGO UŻYTKOWNIKA (z weryfikacją 6-znakowej CAPTCHY)
 app.post("/api/auth/register", async (req, res) => {
-  const { name, email, phone, password } = req.body;
+  const { name, email, phone, password, captchaId, captchaCode } = req.body;
 
   if (!name?.trim() || !email?.trim() || !password) {
     return res.status(400).json({
       error: "Podaj imię, poprawny e-mail oraz hasło.",
+    });
+  }
+
+  cleanupExpiredCaptchas();
+  const normalizedCaptchaInput = String(captchaCode || "").trim().toUpperCase();
+  if (!captchaId || normalizedCaptchaInput.length !== 6) {
+    return res.status(400).json({
+      error: "Przepisz 6-znakowy kod CAPTCHA z obrazka.",
+    });
+  }
+
+  const storedChallenge = captchaChallenges.get(String(captchaId));
+  // Jednorazowe zużycie tokenu CAPTCHA (ochrona przed atakiem replay)
+  captchaChallenges.delete(String(captchaId));
+
+  if (
+      !storedChallenge ||
+      storedChallenge.expiresAt <= Date.now() ||
+      storedChallenge.code.toUpperCase() !== normalizedCaptchaInput
+  ) {
+    return res.status(400).json({
+      error: "Nieprawidłowy lub wygasły kod CAPTCHA. Spróbuj ponownie.",
     });
   }
 
@@ -1606,7 +1769,7 @@ app.get("/api/dishes/ranking", async (req, res) => {
         ABS(id) ASC,
         is_kids_dish ASC;
     `);
-    res.json(result.rows);
+    res.json(result.rows.map((row) => formatDishRow(req, row)));
   } catch (err) {
     console.error("Błąd pobierania rankingu potraw:", err.message);
     res.status(500).json({ error: "Błąd serwera podczas pobierania rankingu." });

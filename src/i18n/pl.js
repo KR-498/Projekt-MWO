@@ -394,6 +394,13 @@ const pl = {
     toastCloseAria: "Zamknij powiadomienie",
     loginFailed: "Błąd logowania.",
     registerFailed: "Błąd rejestracji.",
+    captchaLabel: "Kod z obrazka (CAPTCHA) *",
+    captchaPlaceholder: "Przepisz 6 znaków",
+    captchaRefresh: "Wylosuj nowy kod CAPTCHA",
+    captchaAlt: "Kod zabezpieczający CAPTCHA",
+    captchaLoading: "Ładowanie kodu...",
+    captchaLoadError: "Nie udało się pobrać CAPTCHY (zrestartuj backend).",
+    errCaptchaLength: "Przepisz dokładnie 6 znaków kodu CAPTCHA z obrazka.",
   },
   orders: {
     fetchError: "Nie udało się pobrać zamówień.",
