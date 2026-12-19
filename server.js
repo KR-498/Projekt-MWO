@@ -158,30 +158,37 @@ app.get("/api/child-dishes", async (req, res) => {
   try {
     const query = `
       SELECT
-        d.id,
-        d.category_id,
-        d.name,
-        d.description,
-        d.price,
-        d.tag,
-        d.is_available,
-        d.image_url,
-        c.name AS category_name,
-        c.display_order
-      FROM child_dishes d
-             JOIN child_dishes_categories c ON d.category_id = c.id
-      WHERE d.is_available = TRUE
-      ORDER BY c.display_order, d.id;
+        cd.id,
+        cd.category_id,
+        cd.name,
+        cd.description,
+        cd.price,
+        CASE
+          WHEN cd.promo_expires_at IS NULL OR cd.promo_expires_at > NOW() THEN cd.promo_price
+          ELSE NULL
+        END AS promo_price,
+        CASE
+          WHEN cd.promo_expires_at IS NULL OR cd.promo_expires_at > NOW() THEN cd.promo_expires_at
+          ELSE NULL
+        END AS promo_expires_at,
+        cd.tag,
+        cd.is_available,
+        cd.image_url,
+        cdc.name AS category_name,
+        cdc.display_order
+      FROM child_dishes cd
+             JOIN child_dishes_categories cdc ON cd.category_id = cdc.id
+      WHERE cd.is_available = TRUE
+      ORDER BY cdc.display_order, cd.id;
     `;
     const result = await pool.query(query);
     res.json(result.rows);
   } catch (err) {
     console.error("Błąd pobierania menu dziecięcego:", err.message);
-    res
-        .status(500)
-        .json({ error: "Błąd serwera podczas pobierania menu dziecięcego" });
+    res.status(500).json({ error: "Błąd serwera podczas pobierania menu dziecięcego" });
   }
 });
+
 
 // Pobieranie godzin otwarcia z bazy danych
 app.get("/api/opening-hours", async (req, res) => {
@@ -385,6 +392,7 @@ app.put("/api/opening-hours", requireAuth, requireAdmin, async (req, res) => {
 });
 
 // Masowe ustawianie promocji z opcjonalną datą wygaśnięcia (tylko admin)
+// Masowe ustawianie promocji dla dań głównych (ID > 0) oraz dziecięcych (ID < 0)
 app.put("/api/admin/dishes/bulk-discount", requireAuth, requireAdmin, async (req, res) => {
   const { dishIds, discountType, discountValue, expiresAt } = req.body;
 
@@ -392,10 +400,14 @@ app.put("/api/admin/dishes/bulk-discount", requireAuth, requireAdmin, async (req
     return res.status(400).json({ error: "Zaznacz przynajmniej jedną potrawę z listy." });
   }
 
-  const numericIds = dishIds.map(Number).filter((id) => Number.isInteger(id) && id > 0);
+  const numericIds = dishIds.map(Number).filter((id) => Number.isInteger(id) && id !== 0);
+
   if (numericIds.length === 0) {
     return res.status(400).json({ error: "Nieprawidłowe identyfikatory potraw." });
   }
+
+  const mainIds = numericIds.filter((id) => id > 0);
+  const childIds = numericIds.filter((id) => id < 0).map((id) => Math.abs(id));
 
   const val = Number(String(discountValue).replace(",", "."));
   if (Number.isNaN(val) || val <= 0) {
@@ -415,25 +427,41 @@ app.put("/api/admin/dishes/bulk-discount", requireAuth, requireAdmin, async (req
   }
 
   try {
-    const dishesRes = await pool.query(
-      "SELECT id, name, price FROM dishes WHERE id = ANY($1::int[]);",
-      [numericIds]
-    );
+    const targets = [];
 
-    if (dishesRes.rows.length === 0) {
+    if (mainIds.length > 0) {
+      const mainRes = await pool.query(
+        "SELECT id, name, price FROM dishes WHERE id = ANY($1::int[]);",
+        [mainIds]
+      );
+      for (const r of mainRes.rows) {
+        targets.push({ table: "dishes", id: r.id, name: r.name, price: Number(r.price) });
+      }
+    }
+
+    if (childIds.length > 0) {
+      const childRes = await pool.query(
+        "SELECT id, name, price FROM child_dishes WHERE id = ANY($1::int[]);",
+        [childIds]
+      );
+      for (const r of childRes.rows) {
+        targets.push({ table: "child_dishes", id: r.id, name: r.name, price: Number(r.price) });
+      }
+    }
+
+    if (targets.length === 0) {
       return res.status(404).json({ error: "Nie znaleziono wybranych potraw." });
     }
 
-    for (const dish of dishesRes.rows) {
-      const regularPrice = Number(dish.price);
+    for (const item of targets) {
       const newPromoPrice =
         discountType === "percent"
-          ? Number((regularPrice * (1 - val / 100)).toFixed(2))
+          ? Number((item.price * (1 - val / 100)).toFixed(2))
           : Number(val.toFixed(2));
 
-      if (newPromoPrice <= 0 || newPromoPrice >= regularPrice) {
+      if (newPromoPrice <= 0 || newPromoPrice >= item.price) {
         return res.status(400).json({
-          error: `Cena po rabacie dla dania „${dish.name}” (${newPromoPrice.toFixed(2)} zł) musi być niższa niż regularna (${regularPrice.toFixed(2)} zł).`,
+          error: `Cena po rabacie dla dania „${item.name}” (${newPromoPrice.toFixed(2)} zł) musi być niższa niż regularna (${item.price.toFixed(2)} zł).`,
         });
       }
     }
@@ -441,16 +469,15 @@ app.put("/api/admin/dishes/bulk-discount", requireAuth, requireAdmin, async (req
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      for (const dish of dishesRes.rows) {
-        const regularPrice = Number(dish.price);
+      for (const item of targets) {
         const newPromoPrice =
           discountType === "percent"
-            ? Number((regularPrice * (1 - val / 100)).toFixed(2))
+            ? Number((item.price * (1 - val / 100)).toFixed(2))
             : Number(val.toFixed(2));
 
         await client.query(
-          "UPDATE dishes SET promo_price = $1, promo_expires_at = $2 WHERE id = $3;",
-          [newPromoPrice, parsedExpiresAt, dish.id]
+          `UPDATE ${item.table} SET promo_price = $1, promo_expires_at = $2 WHERE id = $3;`,
+          [newPromoPrice, parsedExpiresAt, item.id]
         );
       }
       await client.query("COMMIT");
@@ -463,7 +490,7 @@ app.put("/api/admin/dishes/bulk-discount", requireAuth, requireAdmin, async (req
 
     res.json({
       success: true,
-      message: `Aktywowano promocję dla ${dishesRes.rows.length} potraw!`,
+      message: `Aktywowano promocję dla ${targets.length} potraw!`,
     });
   } catch (err) {
     console.error("Błąd masowej aktualizacji zniżek:", err.message);
@@ -471,17 +498,20 @@ app.put("/api/admin/dishes/bulk-discount", requireAuth, requireAdmin, async (req
   }
 });
 
-// Usuwanie pojedynczej promocji (tylko admin)
+// Usuwanie pojedynczej promocji (ID > 0 -> dishes, ID < 0 -> child_dishes)
 app.delete("/api/admin/dishes/:id/discount", requireAuth, requireAdmin, async (req, res) => {
-  const dishId = Number(req.params.id);
-  if (!Number.isInteger(dishId) || dishId <= 0) {
+  const rawId = Number(req.params.id);
+  if (!Number.isInteger(rawId) || rawId === 0) {
     return res.status(400).json({ error: "Nieprawidłowy identyfikator potrawy." });
   }
 
+  const table = rawId < 0 ? "child_dishes" : "dishes";
+  const dbId = Math.abs(rawId);
+
   try {
     await pool.query(
-      "UPDATE dishes SET promo_price = NULL, promo_expires_at = NULL WHERE id = $1;",
-      [dishId]
+      `UPDATE ${table} SET promo_price = NULL, promo_expires_at = NULL WHERE id = $1;`,
+      [dbId]
     );
     res.json({ success: true, message: "Promocja została usunięta." });
   } catch (err) {
@@ -489,6 +519,7 @@ app.delete("/api/admin/dishes/:id/discount", requireAuth, requireAdmin, async (r
     res.status(500).json({ error: "Błąd serwera podczas usuwania promocji." });
   }
 });
+
 
 
 
@@ -1549,8 +1580,14 @@ app.get("/api/dishes/ranking", async (req, res) => {
                d.name,
                d.description,
                d.price,
-               NULL::numeric AS promo_price,
-               NULL::timestamptz AS promo_expires_at,
+               CASE
+                 WHEN d.promo_expires_at IS NULL OR d.promo_expires_at > NOW() THEN d.promo_price
+                 ELSE NULL
+               END AS promo_price,
+               CASE
+                 WHEN d.promo_expires_at IS NULL OR d.promo_expires_at > NOW() THEN d.promo_expires_at
+                 ELSE NULL
+               END AS promo_expires_at,
                d.tag,
                d.image_url,
                c.name AS category_name,
@@ -1560,7 +1597,7 @@ app.get("/api/dishes/ranking", async (req, res) => {
                     JOIN child_dishes_categories c ON d.category_id = c.id
                     LEFT JOIN dish_reviews r ON r.dish_id = -d.id
              WHERE d.is_available = TRUE
-             GROUP BY d.id, d.name, d.description, d.price, d.tag, d.image_url, c.name
+             GROUP BY d.id, d.name, d.description, d.price, d.promo_price, d.promo_expires_at, d.tag, d.image_url, c.name
            ) combined_ranking
       ORDER BY
         CASE WHEN reviews_count > 0 THEN 0 ELSE 1 END,
@@ -1575,6 +1612,7 @@ app.get("/api/dishes/ranking", async (req, res) => {
     res.status(500).json({ error: "Błąd serwera podczas pobierania rankingu." });
   }
 });
+
 // Buduje poprawny URL obrazka na podstawie rekordu z bazy danych
 function resolveDishImageUrl(row) {
   if (row.image_id) {

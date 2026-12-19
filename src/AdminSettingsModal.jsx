@@ -13,6 +13,20 @@ const ALL_DAYS = [
   "Niedziela",
 ];
 
+function mapAllDishes(mainList, childList) {
+  const mainMapped = (Array.isArray(mainList) ? mainList : []).map((d) => ({
+    ...d,
+    uid: Number(d.id),
+    is_kids_dish: false,
+  }));
+  const childMapped = (Array.isArray(childList) ? childList : []).map((d) => ({
+    ...d,
+    uid: -Math.abs(Number(d.id)),
+    is_kids_dish: true,
+  }));
+  return [...mainMapped, ...childMapped];
+}
+
 export default function AdminSettingsModal() {
   const { isAdmin, isAdminSettingsOpen, setIsAdminSettingsOpen, token } = useAuth();
   const [activeTab, setActiveTab] = useState("hours"); // 'hours' | 'discounts'
@@ -34,11 +48,13 @@ export default function AdminSettingsModal() {
 
   const loadDishes = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/dishes`);
-      const data = await res.json();
-      if (res.ok && Array.isArray(data)) {
-        setDishes(data);
-      }
+      const [mainRes, childRes] = await Promise.all([
+        fetch(`${API_URL}/api/dishes`),
+        fetch(`${API_URL}/api/child-dishes`),
+      ]);
+      const mainData = mainRes.ok ? await mainRes.json() : [];
+      const childData = childRes.ok ? await childRes.json() : [];
+      setDishes(mapAllDishes(mainData, childData));
     } catch {
       // Ignorujemy błąd sieci w tle
     }
@@ -54,8 +70,9 @@ export default function AdminSettingsModal() {
     Promise.all([
       fetch(`${API_URL}/api/opening-hours`).then((res) => res.json()),
       fetch(`${API_URL}/api/dishes`).then((res) => res.json()),
+      fetch(`${API_URL}/api/child-dishes`).then((res) => res.json()).catch(() => []),
     ])
-      .then(([hoursData, dishesData]) => {
+      .then(([hoursData, mainData, childData]) => {
         const rows = Array.isArray(hoursData) ? hoursData : [];
         const mergedSchedule = ALL_DAYS.map((dayName, idx) => {
           const matched = rows.find(
@@ -74,10 +91,7 @@ export default function AdminSettingsModal() {
           };
         });
         setSchedule(mergedSchedule);
-
-        if (Array.isArray(dishesData)) {
-          setDishes(dishesData);
-        }
+        setDishes(mapAllDishes(mainData, childData));
       })
       .catch(() => {
         setError("Nie udało się pobrać danych z serwera.");
@@ -86,6 +100,7 @@ export default function AdminSettingsModal() {
         setLoading(false);
       });
   }, [isAdminSettingsOpen, isAdmin]);
+
   if (!isAdminSettingsOpen || !isAdmin) return null;
 
   const handleClose = () => {
@@ -154,11 +169,11 @@ export default function AdminSettingsModal() {
     }
   };
 
-  const toggleDishSelection = (dishId) => {
+  const toggleDishSelection = (dishUid) => {
     setError(null);
     setSuccess(null);
     setSelectedDishIds((prev) =>
-      prev.includes(dishId) ? prev.filter((id) => id !== dishId) : [...prev, dishId]
+      prev.includes(dishUid) ? prev.filter((id) => id !== dishUid) : [...prev, dishUid]
     );
   };
 
@@ -166,7 +181,7 @@ export default function AdminSettingsModal() {
     if (selectedDishIds.length === dishes.length) {
       setSelectedDishIds([]);
     } else {
-      setSelectedDishIds(dishes.map((d) => d.id));
+      setSelectedDishIds(dishes.map((d) => d.uid));
     }
   };
 
@@ -220,12 +235,12 @@ export default function AdminSettingsModal() {
     }
   };
 
-  const handleRemoveDiscount = async (dishId) => {
+  const handleRemoveDiscount = async (dishUid) => {
     setError(null);
     setSuccess(null);
     setSavingDiscount(true);
     try {
-      const res = await fetch(`${API_URL}/api/admin/dishes/${dishId}/discount`, {
+      const res = await fetch(`${API_URL}/api/admin/dishes/${dishUid}/discount`, {
         method: "DELETE",
         headers: {
           Authorization: `Bearer ${token}`,
@@ -394,27 +409,64 @@ export default function AdminSettingsModal() {
                 </div>
 
                 <div className="admin-discount-list">
-                  {dishes.map((dish) => {
-                    const checked = selectedDishIds.includes(dish.id);
-                    return (
-                      <label
-                        key={dish.id}
-                        className={`admin-discount-item ${checked ? "is-checked" : ""}`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleDishSelection(dish.id)}
-                        />
-                        <span className="admin-discount-item__name">{dish.name}</span>
-                        <span className="admin-discount-item__price">
-                          {Number(dish.price).toFixed(2)} zł
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
+                  {dishes.some((d) => !d.is_kids_dish) && (
+                    <>
+                      <div className="admin-discount-group-header">
+                        Menu Główne
+                      </div>
+                      {dishes
+                        .filter((d) => !d.is_kids_dish)
+                        .map((dish) => {
+                          const checked = selectedDishIds.includes(dish.uid);
+                          return (
+                            <label
+                              key={dish.uid}
+                              className={`admin-discount-item ${checked ? "is-checked" : ""}`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleDishSelection(dish.uid)}
+                              />
+                              <span className="admin-discount-item__name">{dish.name}</span>
+                              <span className="admin-discount-item__price">
+                                {Number(dish.price).toFixed(2)} zł
+                              </span>
+                            </label>
+                          );
+                        })}
+                    </>
+                  )}
 
+                  {dishes.some((d) => d.is_kids_dish) && (
+                    <>
+                      <div className="admin-discount-group-header">
+                        Menu Dziecięce
+                      </div>
+                      {dishes
+                        .filter((d) => d.is_kids_dish)
+                        .map((dish) => {
+                          const checked = selectedDishIds.includes(dish.uid);
+                          return (
+                            <label
+                              key={dish.uid}
+                              className={`admin-discount-item ${checked ? "is-checked" : ""}`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleDishSelection(dish.uid)}
+                              />
+                              <span className="admin-discount-item__name">{dish.name}</span>
+                              <span className="admin-discount-item__price">
+                                {Number(dish.price).toFixed(2)} zł
+                              </span>
+                            </label>
+                          );
+                        })}
+                    </>
+                  )}
+                </div>
               </div>
 
               <div className="cart-planning__row">
@@ -470,7 +522,7 @@ export default function AdminSettingsModal() {
                   </label>
                   <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem", maxHeight: "145px", overflowY: "auto" }}>
                     {discountedDishes.map((dish) => (
-                      <div key={dish.id} className="admin-hours-row" style={{ padding: "0.45rem 0.75rem" }}>
+                      <div key={dish.uid} className="admin-hours-row" style={{ padding: "0.45rem 0.75rem" }}>
                         <div>
                           <span className="admin-hours-row__name" style={{ fontSize: "0.84rem", display: "block" }}>
                             {dish.name}
@@ -495,7 +547,7 @@ export default function AdminSettingsModal() {
                           </span>
                           <button
                             type="button"
-                            onClick={() => handleRemoveDiscount(dish.id)}
+                            onClick={() => handleRemoveDiscount(dish.uid)}
                             disabled={savingDiscount}
                             className="admin-settings-modal__cancel"
                             style={{ padding: "0.25rem 0.6rem", fontSize: "0.74rem" }}

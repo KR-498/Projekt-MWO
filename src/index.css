@@ -3618,3 +3618,22 @@ body.subpage .opening-status-pill {
   font-size: 0.82rem;
   white-space: nowrap;
 }
+.admin-discount-group-header {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--burgundy);
+  background: var(--sand);
+  padding: 0.35rem 0.6rem;
+  border-radius: 4px;
+  margin-top: 0.25rem;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.admin-discount-group-header:first-child {
+  margin-top: 0;
+}
+
