@@ -230,6 +230,11 @@ function sortDishesList(list) {
       Number(a.id) - Number(b.id),
   );
 }
+function resolveAdminImageUrl(url) {
+  if (!url) return "";
+  if (url.startsWith("/api/")) return `${API_URL}${url}`;
+  return url;
+}
 
 function DishesManagerTab({ token, onClose }) {
   const { t } = useTranslation();
@@ -838,8 +843,8 @@ function DishesManagerTab({ token, onClose }) {
               const isEditing = editingId === dish.id;
               const isConfirming = confirmDeleteId === dish.id;
               const previewSrc = isEditing
-                ? editDraft.imageData || dish.image_url
-                : dish.image_url;
+                ? editDraft.imageData || resolveAdminImageUrl(dish.image_url)
+                : resolveAdminImageUrl(dish.image_url);
 
               return (
                 <div
@@ -850,7 +855,7 @@ function DishesManagerTab({ token, onClose }) {
                     <div className="admin-dish-row__lead">
                       {dish.image_url && (
                         <img
-                          src={dish.image_url}
+                          src={resolveAdminImageUrl(dish.image_url)}
                           alt={translateDishName(dish.name)}
                           className="admin-dish-row__thumb"
                         />
