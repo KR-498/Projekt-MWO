@@ -31,30 +31,66 @@ function mapAllDishes(mainList, childList) {
 export default function AdminSettingsModal() {
   const { t, i18n } = useTranslation();
   const { isAdmin, isAdminSettingsOpen, setIsAdminSettingsOpen, token } = useAuth();
-  const [activeTab, setActiveTab] = useState("hours");
+  const [activeTab, setActiveTab] = useState("hours"); // 'hours' | 'add' | 'delete' | 'discounts'
 
-  const [schedule, setSchedule] = useState([]);
+  // Wspólne stany komunikatów i ładowania
   const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
 
+  // 1. Stany godzin otwarcia
+  const [schedule, setSchedule] = useState([]);
+  const [savingHours, setSavingHours] = useState(false);
+
+  // 2. Stany listy dań i kategorii
   const [dishes, setDishes] = useState([]);
+  const [mainCategories, setMainCategories] = useState([]);
+  const [childCategories, setChildCategories] = useState([]);
+
+  // 3. Stany dodawania nowej potrawy
+  const [newTarget, setNewTarget] = useState("main"); // 'main' | 'kids'
+  const [newName, setNewName] = useState("");
+  const [newDescription, setNewDescription] = useState("");
+  const [newPrice, setNewPrice] = useState("");
+  const [newTag, setNewTag] = useState("");
+  const [newCategoryId, setNewCategoryId] = useState("");
+  const [customCategoryName, setCustomCategoryName] = useState("");
+  const [newIsAvailable, setNewIsAvailable] = useState(true);
+  const [newImageFile, setNewImageFile] = useState(null);
+  const [newImagePreview, setNewImagePreview] = useState(null);
+  const [savingAdd, setSavingAdd] = useState(false);
+
+  // 4. Stany usuwania potrawy
+  const [deleteDishUid, setDeleteDishUid] = useState("");
+  const [savingDelete, setSavingDelete] = useState(false);
+
+  // 5. Stany masowych zniżek
   const [selectedDishIds, setSelectedDishIds] = useState([]);
   const [discountType, setDiscountType] = useState("percent");
   const [discountValue, setDiscountValue] = useState("15");
   const [expiresAt, setExpiresAt] = useState("");
   const [savingDiscount, setSavingDiscount] = useState(false);
-
-  const loadDishes = async () => {
+  const refreshAllData = async () => {
     try {
-      const [mainRes, childRes] = await Promise.all([
+      const [mainRes, childRes, catRes, childCatRes] = await Promise.all([
         fetch(`${API_URL}/api/dishes`),
         fetch(`${API_URL}/api/child-dishes`),
+        fetch(`${API_URL}/api/categories`),
+        fetch(`${API_URL}/api/child-categories`),
       ]);
       const mainData = mainRes.ok ? await mainRes.json() : [];
       const childData = childRes.ok ? await childRes.json() : [];
-      setDishes(mapAllDishes(mainData, childData));
+      const cats = catRes.ok ? await catRes.json() : [];
+      const childCats = childCatRes.ok ? await childCatRes.json() : [];
+
+      const combined = mapAllDishes(mainData, childData);
+      setDishes(combined);
+      setMainCategories(Array.isArray(cats) ? cats : []);
+      setChildCategories(Array.isArray(childCats) ? childCats : []);
+
+      if (combined.length > 0 && !deleteDishUid) {
+        setDeleteDishUid(String(combined.at(0).uid));
+      }
     } catch {
       // Ignorujemy błąd sieci w tle
     }
@@ -71,8 +107,10 @@ export default function AdminSettingsModal() {
       fetch(`${API_URL}/api/opening-hours`).then((res) => res.json()),
       fetch(`${API_URL}/api/dishes`).then((res) => res.json()),
       fetch(`${API_URL}/api/child-dishes`).then((res) => res.json()).catch(() => []),
+      fetch(`${API_URL}/api/categories`).then((res) => res.json()).catch(() => []),
+      fetch(`${API_URL}/api/child-categories`).then((res) => res.json()).catch(() => []),
     ])
-      .then(([hoursData, mainData, childData]) => {
+      .then(([hoursData, mainData, childData, cats, childCats]) => {
         const rows = Array.isArray(hoursData) ? hoursData : [];
         const mergedSchedule = ALL_DAYS.map((dayObj, idx) => {
           const matched = rows.find(
@@ -92,7 +130,17 @@ export default function AdminSettingsModal() {
           };
         });
         setSchedule(mergedSchedule);
-        setDishes(mapAllDishes(mainData, childData));
+
+        const combined = mapAllDishes(mainData, childData);
+        setDishes(combined);
+        setMainCategories(Array.isArray(cats) ? cats : []);
+        setChildCategories(Array.isArray(childCats) ? childCats : []);
+        if (Array.isArray(cats) && cats.length > 0) {
+          setNewCategoryId(String(cats.at(0).id));
+        }
+        if (combined.length > 0) {
+          setDeleteDishUid(String(combined.at(0).uid));
+        }
       })
       .catch(() => {
         setError(t("adminDiscounts.fetchError"));
@@ -101,12 +149,14 @@ export default function AdminSettingsModal() {
         setLoading(false);
       });
   }, [isAdminSettingsOpen, isAdmin, t]);
+
   if (!isAdminSettingsOpen || !isAdmin) return null;
 
+  const isAnySaving = savingHours || savingAdd || savingDelete || savingDiscount;
   const getDayLabel = (row) => t(`adminDiscounts.days.${row.day_key}`);
 
   const handleClose = () => {
-    if (saving || savingDiscount) return;
+    if (isAnySaving) return;
     setError(null);
     setSuccess(null);
     setIsAdminSettingsOpen(false);
@@ -120,7 +170,7 @@ export default function AdminSettingsModal() {
     );
   };
 
-  const handleSave = async (e) => {
+  const handleSaveHours = async (e) => {
     e.preventDefault();
     setError(null);
     setSuccess(null);
@@ -146,7 +196,7 @@ export default function AdminSettingsModal() {
       close_time: row.is_closed ? null : row.close_time,
     }));
 
-    setSaving(true);
+    setSavingHours(true);
     try {
       const res = await fetch(`${API_URL}/api/admin/opening-hours`, {
         method: "PUT",
@@ -158,16 +208,117 @@ export default function AdminSettingsModal() {
       });
 
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || t("adminDiscounts.saveError"));
-      }
+      if (!res.ok) throw new Error(data.error || t("adminDiscounts.saveError"));
 
       setSuccess(t("adminDiscounts.saveSuccess"));
       window.dispatchEvent(new Event("opening-hours-updated"));
     } catch (err) {
       setError(err.message);
     } finally {
-      setSaving(false);
+      setSavingHours(false);
+    }
+  };
+  const handleImageFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) {
+      setNewImageFile(null);
+      setNewImagePreview(null);
+      return;
+    }
+    setNewImageFile(file);
+    const reader = new FileReader();
+    reader.onloadend = () => setNewImagePreview(reader.result);
+    reader.readAsDataURL(file);
+  };
+
+  const handleAddDish = async (e) => {
+    e.preventDefault();
+    setError(null);
+    setSuccess(null);
+
+    const isCreatingCategory = newCategoryId === "__new__";
+    const resolvedCategory = isCreatingCategory ? customCategoryName.trim() : newCategoryId;
+
+    if (!newName.trim() || !newPrice || !resolvedCategory || !newImageFile) {
+      setError(t("adminDiscounts.errAddRequired"));
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("targetMenu", newTarget);
+    formData.append("name", newName.trim());
+    formData.append("description", newDescription.trim());
+    formData.append("price", String(newPrice).replace(",", "."));
+    formData.append("tag", newTag.trim());
+    formData.append("is_available", String(newIsAvailable));
+    formData.append("image", newImageFile);
+
+    if (isCreatingCategory) {
+      formData.append("new_category_name", customCategoryName.trim());
+    } else {
+      formData.append("category_id", newCategoryId);
+    }
+
+    setSavingAdd(true);
+    try {
+      const res = await fetch(`${API_URL}/api/admin/dishes`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || t("adminDiscounts.errAddSave"));
+
+      setSuccess(t("adminDiscounts.addSuccess"));
+      setNewName("");
+      setNewDescription("");
+      setNewPrice("");
+      setNewTag("");
+      setCustomCategoryName("");
+      setNewImageFile(null);
+      setNewImagePreview(null);
+      await refreshAllData();
+      window.dispatchEvent(new Event("dishes-updated"));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingAdd(false);
+    }
+  };
+
+  const handleDeleteDish = async (e) => {
+    e.preventDefault();
+    setError(null);
+    setSuccess(null);
+
+    if (!deleteDishUid) {
+      setError(t("adminDiscounts.errDeleteSelect"));
+      return;
+    }
+
+    if (!window.confirm(t("adminDiscounts.deleteConfirm"))) return;
+
+    setSavingDelete(true);
+    try {
+      const res = await fetch(`${API_URL}/api/admin/dishes/${deleteDishUid}`, {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || t("adminDiscounts.errDelete"));
+
+      setSuccess(t("adminDiscounts.deleteSuccess"));
+      setDeleteDishUid("");
+      await refreshAllData();
+      window.dispatchEvent(new Event("dishes-updated"));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingDelete(false);
     }
   };
 
@@ -229,7 +380,7 @@ export default function AdminSettingsModal() {
       setSuccess(t("adminDiscounts.discountSuccess", { count: appliedCount }));
       setSelectedDishIds([]);
       setExpiresAt("");
-      await loadDishes();
+      await refreshAllData();
       window.dispatchEvent(new Event("dishes-updated"));
     } catch (err) {
       setError(err.message);
@@ -253,7 +404,7 @@ export default function AdminSettingsModal() {
       if (!res.ok) throw new Error(data.error || t("adminDiscounts.errRemove"));
 
       setSuccess(t("adminDiscounts.discountRemoved"));
-      await loadDishes();
+      await refreshAllData();
       window.dispatchEvent(new Event("dishes-updated"));
     } catch (err) {
       setError(err.message);
@@ -265,6 +416,22 @@ export default function AdminSettingsModal() {
   const discountedDishes = dishes.filter(
     (d) => d.promo_price !== null && Number(d.promo_price) > 0 && Number(d.promo_price) < Number(d.price)
   );
+  const currentCategories = newTarget === "kids" ? childCategories : mainCategories;
+  const getHeaderTexts = () => {
+    switch (activeTab) {
+      case "add":
+        return { title: t("adminDiscounts.addTitle"), subtitle: t("adminDiscounts.addSubtitle") };
+      case "delete":
+        return { title: t("adminDiscounts.deleteTitle"), subtitle: t("adminDiscounts.deleteSubtitle") };
+      case "discounts":
+        return { title: t("adminDiscounts.title"), subtitle: t("adminDiscounts.subtitle") };
+      default:
+        return { title: t("adminDiscounts.hoursTitle"), subtitle: t("adminDiscounts.hoursSubtitle") };
+    }
+  };
+
+  const headerTexts = getHeaderTexts();
+
   return (
     <div className="cart-overlay admin-modal-overlay" onClick={handleClose}>
       <div
@@ -284,32 +451,36 @@ export default function AdminSettingsModal() {
         </button>
 
         <h2 id="admin-settings-title" className="admin-settings-modal__title">
-          {activeTab === "hours" ? t("adminDiscounts.hoursTitle") : t("adminDiscounts.title")}
+          {headerTexts.title}
         </h2>
-        <p className="admin-settings-modal__subtitle">
-          {activeTab === "hours" ? t("adminDiscounts.hoursSubtitle") : t("adminDiscounts.subtitle")}
-        </p>
+        <p className="admin-settings-modal__subtitle">{headerTexts.subtitle}</p>
 
-        <div className="cart-planning__toggle" style={{ marginBottom: "1.25rem" }}>
+        <div className="cart-planning__toggle" style={{ marginBottom: "1.25rem", flexWrap: "wrap" }}>
           <button
             type="button"
             className={`toggle-btn ${activeTab === "hours" ? "active" : ""}`}
-            onClick={() => {
-              setActiveTab("hours");
-              setError(null);
-              setSuccess(null);
-            }}
+            onClick={() => { setActiveTab("hours"); setError(null); setSuccess(null); }}
           >
             {t("adminDiscounts.tabHours")}
           </button>
           <button
             type="button"
+            className={`toggle-btn ${activeTab === "add" ? "active" : ""}`}
+            onClick={() => { setActiveTab("add"); setError(null); setSuccess(null); }}
+          >
+            {t("adminDiscounts.tabAddDish")}
+          </button>
+          <button
+            type="button"
+            className={`toggle-btn ${activeTab === "delete" ? "active" : ""}`}
+            onClick={() => { setActiveTab("delete"); setError(null); setSuccess(null); }}
+          >
+            {t("adminDiscounts.tabDeleteDish")}
+          </button>
+          <button
+            type="button"
             className={`toggle-btn ${activeTab === "discounts" ? "active" : ""}`}
-            onClick={() => {
-              setActiveTab("discounts");
-              setError(null);
-              setSuccess(null);
-            }}
+            onClick={() => { setActiveTab("discounts"); setError(null); setSuccess(null); }}
           >
             {t("adminDiscounts.tabDiscounts", { count: discountedDishes.length })}
           </button>
@@ -318,7 +489,7 @@ export default function AdminSettingsModal() {
         {loading ? (
           <p className="admin-settings-modal__loading">{t("adminDiscounts.loading")}</p>
         ) : activeTab === "hours" ? (
-          <form onSubmit={handleSave}>
+          <form onSubmit={handleSaveHours}>
             <div className="admin-hours-list">
               {schedule.map((row) => (
                 <div
@@ -371,16 +542,225 @@ export default function AdminSettingsModal() {
                 type="button"
                 className="admin-settings-modal__cancel"
                 onClick={handleClose}
-                disabled={saving}
+                disabled={savingHours}
               >
                 {t("adminDiscounts.cancel")}
               </button>
               <button
                 type="submit"
                 className="cart-sidebar__submit-btn admin-settings-modal__save"
-                disabled={saving}
+                disabled={savingHours}
               >
-                {saving ? t("adminDiscounts.saving") : t("adminDiscounts.save")}
+                {savingHours ? t("adminDiscounts.saving") : t("adminDiscounts.save")}
+              </button>
+            </div>
+          </form>
+        ) : activeTab === "add" ? (
+          <form onSubmit={handleAddDish}>
+            <div className="admin-hours-list" style={{ gap: "0.85rem" }}>
+              <div className="cart-planning__group" style={{ marginBottom: 0 }}>
+                <label>{t("adminDiscounts.menuTargetLabel")}</label>
+                <div className="cart-planning__toggle">
+                  <button
+                    type="button"
+                    className={`toggle-btn ${newTarget === "main" ? "active" : ""}`}
+                    onClick={() => {
+                      setNewTarget("main");
+                      setNewCategoryId(mainCategories.at(0) ? String(mainCategories.at(0).id) : "");
+                    }}
+                  >
+                    {t("adminDiscounts.targetMain")}
+                  </button>
+                  <button
+                    type="button"
+                    className={`toggle-btn ${newTarget === "kids" ? "active" : ""}`}
+                    onClick={() => {
+                      setNewTarget("kids");
+                      setNewCategoryId(childCategories.at(0) ? String(childCategories.at(0).id) : "");
+                    }}
+                  >
+                    {t("adminDiscounts.targetKids")}
+                  </button>
+                </div>
+              </div>
+
+              <div className="cart-planning__group" style={{ marginBottom: 0 }}>
+                <label htmlFor="new-dish-name">{t("adminDiscounts.dishNameLabel")}</label>
+                <input
+                  id="new-dish-name"
+                  type="text"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="cart-planning__group" style={{ marginBottom: 0 }}>
+                <label htmlFor="new-dish-desc">{t("adminDiscounts.dishDescLabel")}</label>
+                <textarea
+                  id="new-dish-desc"
+                  rows="2"
+                  value={newDescription}
+                  onChange={(e) => setNewDescription(e.target.value)}
+                  style={{ width: "100%", padding: "0.55rem", borderRadius: "4px", border: "1px solid var(--line)", background: "var(--surface)", color: "var(--ink)" }}
+                />
+              </div>
+
+              <div className="cart-planning__row">
+                <div className="cart-planning__group" style={{ marginBottom: 0 }}>
+                  <label htmlFor="new-dish-price">{t("adminDiscounts.dishPriceLabel")}</label>
+                  <input
+                    id="new-dish-price"
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={newPrice}
+                    onChange={(e) => setNewPrice(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="cart-planning__group" style={{ marginBottom: 0 }}>
+                  <label htmlFor="new-dish-tag">{t("adminDiscounts.dishTagLabel")}</label>
+                  <input
+                    id="new-dish-tag"
+                    type="text"
+                    placeholder="np. WEGE, KLASYK"
+                    value={newTag}
+                    onChange={(e) => setNewTag(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="cart-planning__group" style={{ marginBottom: 0 }}>
+                <label htmlFor="new-dish-category">{t("adminDiscounts.dishCategoryLabel")}</label>
+                <select
+                  id="new-dish-category"
+                  value={newCategoryId}
+                  onChange={(e) => setNewCategoryId(e.target.value)}
+                >
+                  {currentCategories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
+                  <option value="__new__">{t("adminDiscounts.newCategoryOption")}</option>
+                </select>
+                {newCategoryId === "__new__" && (
+                  <input
+                    type="text"
+                    placeholder={t("adminDiscounts.newCategoryPlaceholder")}
+                    value={customCategoryName}
+                    onChange={(e) => setCustomCategoryName(e.target.value)}
+                    style={{ marginTop: "0.5rem" }}
+                    required
+                  />
+                )}
+              </div>
+
+              <div className="cart-planning__group" style={{ marginBottom: 0 }}>
+                <label htmlFor="new-dish-image">{t("adminDiscounts.dishImageLabel")}</label>
+                <input
+                  id="new-dish-image"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleImageFileChange}
+                  required
+                />
+                {newImagePreview && (
+                  <img
+                    src={newImagePreview}
+                    alt="Podgląd"
+                    style={{ marginTop: "0.5rem", maxHeight: "110px", borderRadius: "6px", objectFit: "cover" }}
+                  />
+                )}
+              </div>
+
+              <label className="admin-hours-toggle" style={{ fontSize: "0.84rem" }}>
+                <input
+                  type="checkbox"
+                  checked={newIsAvailable}
+                  onChange={(e) => setNewIsAvailable(e.target.checked)}
+                />
+                <span>{t("adminDiscounts.dishAvailableLabel")}</span>
+              </label>
+            </div>
+
+            {error && <p className="cart-planning__error">{error}</p>}
+            {success && <p className="admin-settings-modal__success">{success}</p>}
+
+            <div className="admin-settings-modal__actions">
+              <button
+                type="button"
+                className="admin-settings-modal__cancel"
+                onClick={handleClose}
+                disabled={savingAdd}
+              >
+                {t("adminDiscounts.cancel")}
+              </button>
+              <button
+                type="submit"
+                className="cart-sidebar__submit-btn admin-settings-modal__save"
+                disabled={savingAdd}
+              >
+                {savingAdd ? t("adminDiscounts.saving") : t("adminDiscounts.addSubmitBtn")}
+              </button>
+            </div>
+          </form>
+        ) : activeTab === "delete" ? (
+          <form onSubmit={handleDeleteDish}>
+            <div className="admin-hours-list" style={{ gap: "0.85rem" }}>
+              <div className="cart-planning__group" style={{ marginBottom: 0 }}>
+                <label htmlFor="delete-dish-select">{t("adminDiscounts.deleteSelectLabel")}</label>
+                <select
+                  id="delete-dish-select"
+                  value={deleteDishUid}
+                  onChange={(e) => setDeleteDishUid(e.target.value)}
+                >
+                  {dishes.some((d) => !d.is_kids_dish) && (
+                    <optgroup label={t("adminDiscounts.groupMain")}>
+                      {dishes
+                        .filter((d) => !d.is_kids_dish)
+                        .map((d) => (
+                          <option key={d.uid} value={d.uid}>
+                            {d.name} ({Number(d.price).toFixed(2)} zł)
+                          </option>
+                        ))}
+                    </optgroup>
+                  )}
+                  {dishes.some((d) => d.is_kids_dish) && (
+                    <optgroup label={t("adminDiscounts.groupKids")}>
+                      {dishes
+                        .filter((d) => d.is_kids_dish)
+                        .map((d) => (
+                          <option key={d.uid} value={d.uid}>
+                            {d.name} ({Number(d.price).toFixed(2)} zł)
+                          </option>
+                        ))}
+                    </optgroup>
+                  )}
+                </select>
+              </div>
+            </div>
+
+            {error && <p className="cart-planning__error">{error}</p>}
+            {success && <p className="admin-settings-modal__success">{success}</p>}
+
+            <div className="admin-settings-modal__actions">
+              <button
+                type="button"
+                className="admin-settings-modal__cancel"
+                onClick={handleClose}
+                disabled={savingDelete}
+              >
+                {t("adminDiscounts.cancel")}
+              </button>
+              <button
+                type="submit"
+                className="cart-sidebar__submit-btn admin-settings-modal__save"
+                disabled={savingDelete}
+              >
+                {savingDelete ? t("adminDiscounts.saving") : t("adminDiscounts.deleteSubmitBtn")}
               </button>
             </div>
           </form>
@@ -511,7 +891,6 @@ export default function AdminSettingsModal() {
                   />
                 </div>
               </div>
-
               <div className="cart-planning__group" style={{ marginBottom: 0 }}>
                 <label htmlFor="discount-expires">{t("adminDiscounts.expiresLabel")}</label>
                 <input
