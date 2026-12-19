@@ -199,7 +199,6 @@ function OpeningHoursTab({ token, onClose }) {
     </form>
   );
 }
-
 function formatPriceInputValue(value) {
   const raw = String(value || "").replace(/[^\d.,]/g, "");
   const sepMatch = raw.match(/[.,]/);
@@ -230,6 +229,11 @@ function sortDishesList(list) {
       (Number(a.display_order) || 999) - (Number(b.display_order) || 999) ||
       Number(a.id) - Number(b.id),
   );
+}
+function resolveAdminImageUrl(url) {
+  if (!url) return "";
+  if (url.startsWith("/api/")) return `${API_URL}${url}`;
+  return url;
 }
 
 function DishesManagerTab({ token, onClose }) {
@@ -507,7 +511,6 @@ function DishesManagerTab({ token, onClose }) {
       setSavingId(null);
     }
   };
-
   const handleFileChange = (e) => {
     setError(null);
     setSuccessMsg(null);
@@ -673,7 +676,6 @@ function DishesManagerTab({ token, onClose }) {
         </p>
       ) : (
         <>
-          {/* FORMULARZ DODAWANIA NOWEGO POSIŁKU */}
           <form onSubmit={handleAddDish} className="admin-dishes__add-box">
             <h3 className="admin-dishes__section-title">
               {menuScope === "kids"
@@ -827,8 +829,6 @@ function DishesManagerTab({ token, onClose }) {
           {successMsg && (
             <p className="admin-settings-modal__success">{successMsg}</p>
           )}
-
-          {/* LISTA ISTNIEJĄCYCH POSIŁKÓW (PEŁNA EDYCJA + USUWANIE) */}
           <h3
             className="admin-dishes__section-title"
             style={{ marginTop: "1.25rem" }}
@@ -843,8 +843,8 @@ function DishesManagerTab({ token, onClose }) {
               const isEditing = editingId === dish.id;
               const isConfirming = confirmDeleteId === dish.id;
               const previewSrc = isEditing
-                ? editDraft.imageData || dish.image_url
-                : dish.image_url;
+                ? editDraft.imageData || resolveAdminImageUrl(dish.image_url)
+                : resolveAdminImageUrl(dish.image_url);
 
               return (
                 <div
@@ -855,7 +855,7 @@ function DishesManagerTab({ token, onClose }) {
                     <div className="admin-dish-row__lead">
                       {dish.image_url && (
                         <img
-                          src={dish.image_url}
+                          src={resolveAdminImageUrl(dish.image_url)}
                           alt={translateDishName(dish.name)}
                           className="admin-dish-row__thumb"
                         />
@@ -973,7 +973,6 @@ function DishesManagerTab({ token, onClose }) {
                           </select>
                         </div>
                       </div>
-
                       <div className="admin-dishes__grid-2">
                         <div className="cart-planning__group">
                           <label htmlFor={`edit-dish-price-${dish.id}`}>
@@ -1138,15 +1137,431 @@ function DishesManagerTab({ token, onClose }) {
     </div>
   );
 }
+function DiscountsManagerTab({ token, onClose }) {
+  const { t, i18n } = useTranslation();
+  const [dishes, setDishes] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedDiscountIds, setSelectedDiscountIds] = useState([]);
+  const [discountType, setDiscountType] = useState("percent");
+  const [discountValue, setDiscountValue] = useState("15");
+  const [expiresAt, setExpiresAt] = useState("");
+  const [savingDiscount, setSavingDiscount] = useState(false);
+  const [error, setError] = useState(null);
+  const [successMsg, setSuccessMsg] = useState(null);
+
+  const loadAllDishes = async () => {
+    try {
+      const [mainRes, childRes] = await Promise.all([
+        fetch(`${API_URL}/api/dishes`),
+        fetch(`${API_URL}/api/child-dishes`),
+      ]);
+      const mainData = mainRes.ok ? await mainRes.json() : [];
+      const childData = childRes.ok ? await childRes.json() : [];
+      const combined = [
+        ...(Array.isArray(mainData) ? mainData : []).map((d) => ({
+          ...d,
+          uid: Number(d.id),
+          is_kids_dish: false,
+        })),
+        ...(Array.isArray(childData) ? childData : []).map((d) => ({
+          ...d,
+          uid: -Math.abs(Number(d.id)),
+          is_kids_dish: true,
+        })),
+      ];
+      setDishes(combined);
+      ensureDynamicDishesTranslated(combined);
+    } catch {
+      setError(t("common.serverError"));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAllDishes();
+  }, []);
+
+  const discountedDishes = dishes.filter(
+    (d) =>
+      d.promo_price !== null &&
+      Number(d.promo_price) > 0 &&
+      Number(d.promo_price) < Number(d.price),
+  );
+
+  const toggleDiscountSelection = (uid) => {
+    setError(null);
+    setSuccessMsg(null);
+    setSelectedDiscountIds((prev) =>
+      prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid],
+    );
+  };
+
+  const handleSelectAllDiscounts = () => {
+    if (selectedDiscountIds.length === dishes.length) {
+      setSelectedDiscountIds([]);
+    } else {
+      setSelectedDiscountIds(dishes.map((d) => d.uid));
+    }
+  };
+
+  const handleApplyBulkDiscount = async (e) => {
+    e.preventDefault();
+    setError(null);
+    setSuccessMsg(null);
+
+    if (selectedDiscountIds.length === 0) {
+      setError(t("adminDiscounts.errSelectDish"));
+      return;
+    }
+
+    const val = Number(String(discountValue).replace(",", "."));
+    if (Number.isNaN(val) || val <= 0) {
+      setError(t("adminDiscounts.errInvalidValue"));
+      return;
+    }
+    if (discountType === "percent" && val >= 100) {
+      setError(t("adminDiscounts.errMaxPercent"));
+      return;
+    }
+
+    const appliedCount = selectedDiscountIds.length;
+    setSavingDiscount(true);
+    try {
+      const res = await fetch(`${API_URL}/api/admin/dishes/bulk-discount`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          dishIds: selectedDiscountIds,
+          discountType,
+          discountValue: val,
+          expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+        }),
+      });
+      await parseJsonResponse(res, t);
+      setSuccessMsg(
+        t("adminDiscounts.discountSuccess", { count: appliedCount }),
+      );
+      setSelectedDiscountIds([]);
+      setExpiresAt("");
+      await loadAllDishes();
+      window.dispatchEvent(new Event("dishes-updated"));
+    } catch (err) {
+      setError(err.message || t("adminDiscounts.errSave"));
+    } finally {
+      setSavingDiscount(false);
+    }
+  };
+
+  const handleRemoveDiscount = async (uid) => {
+    setError(null);
+    setSuccessMsg(null);
+    setSavingDiscount(true);
+    try {
+      const res = await fetch(`${API_URL}/api/admin/dishes/${uid}/discount`, {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      await parseJsonResponse(res, t);
+      setSuccessMsg(t("adminDiscounts.discountRemoved"));
+      await loadAllDishes();
+      window.dispatchEvent(new Event("dishes-updated"));
+    } catch (err) {
+      setError(err.message || t("adminDiscounts.errRemove"));
+    } finally {
+      setSavingDiscount(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <p className="admin-settings-modal__loading">
+        {t("admin.dishesLoading")}
+      </p>
+    );
+  }
+
+  const currencyLabel = t("common.currency");
+  return (
+    <form onSubmit={handleApplyBulkDiscount} className="admin-settings-form">
+      <div className="admin-hours-list" style={{ gap: "0.85rem" }}>
+        <div className="cart-planning__group" style={{ marginBottom: 0 }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: "0.4rem",
+            }}
+          >
+            <label style={{ margin: 0 }}>
+              {t("adminDiscounts.selectDishesLabel", {
+                count: selectedDiscountIds.length,
+              })}
+            </label>
+            <button
+              type="button"
+              onClick={handleSelectAllDiscounts}
+              style={{
+                background: "none",
+                border: "none",
+                padding: 0,
+                fontSize: "0.76rem",
+                color: "var(--burgundy)",
+                textDecoration: "underline",
+                cursor: "pointer",
+              }}
+            >
+              {selectedDiscountIds.length === dishes.length
+                ? t("adminDiscounts.deselectAll")
+                : t("adminDiscounts.selectAll")}
+            </button>
+          </div>
+
+          <div className="admin-discount-list">
+            {dishes.some((d) => !d.is_kids_dish) && (
+              <>
+                <div className="admin-discount-group-header">
+                  {t("adminDiscounts.groupMain")}
+                </div>
+                {dishes
+                  .filter((d) => !d.is_kids_dish)
+                  .map((dish) => {
+                    const checked = selectedDiscountIds.includes(dish.uid);
+                    return (
+                      <label
+                        key={dish.uid}
+                        className={`admin-discount-item ${checked ? "is-checked" : ""}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleDiscountSelection(dish.uid)}
+                        />
+                        <span className="admin-discount-item__name">
+                          {translateDishName(dish.name)}
+                        </span>
+                        <span className="admin-discount-item__price">
+                          {Number(dish.price).toFixed(2)} {currencyLabel}
+                        </span>
+                      </label>
+                    );
+                  })}
+              </>
+            )}
+
+            {dishes.some((d) => d.is_kids_dish) && (
+              <>
+                <div className="admin-discount-group-header">
+                  {t("adminDiscounts.groupKids")}
+                </div>
+                {dishes
+                  .filter((d) => d.is_kids_dish)
+                  .map((dish) => {
+                    const checked = selectedDiscountIds.includes(dish.uid);
+                    return (
+                      <label
+                        key={dish.uid}
+                        className={`admin-discount-item ${checked ? "is-checked" : ""}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleDiscountSelection(dish.uid)}
+                        />
+                        <span className="admin-discount-item__name">
+                          {translateDishName(dish.name)}
+                        </span>
+                        <span className="admin-discount-item__price">
+                          {Number(dish.price).toFixed(2)} {currencyLabel}
+                        </span>
+                      </label>
+                    );
+                  })}
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="cart-planning__row">
+          <div className="cart-planning__group" style={{ marginBottom: 0 }}>
+            <label htmlFor="discount-type">
+              {t("adminDiscounts.discountTypeLabel")}
+            </label>
+            <select
+              id="discount-type"
+              value={discountType}
+              onChange={(e) => {
+                setDiscountType(e.target.value);
+                setDiscountValue(e.target.value === "percent" ? "15" : "");
+              }}
+            >
+              <option value="percent">{t("adminDiscounts.typePercent")}</option>
+              <option value="fixed">{t("adminDiscounts.typeFixed")}</option>
+            </select>
+          </div>
+
+          <div className="cart-planning__group" style={{ marginBottom: 0 }}>
+            <label htmlFor="discount-value">
+              {discountType === "percent"
+                ? t("adminDiscounts.discountValuePercent")
+                : t("adminDiscounts.discountValueFixed")}
+            </label>
+            <input
+              id="discount-value"
+              type="number"
+              step={discountType === "percent" ? "1" : "0.01"}
+              min="1"
+              max={discountType === "percent" ? "99" : undefined}
+              placeholder={
+                discountType === "percent"
+                  ? t("adminDiscounts.placeholderPercent")
+                  : t("adminDiscounts.placeholderFixed")
+              }
+              value={discountValue}
+              onChange={(e) => setDiscountValue(e.target.value)}
+              required
+            />
+          </div>
+        </div>
+        <div className="cart-planning__group" style={{ marginBottom: 0 }}>
+          <label htmlFor="discount-expires">
+            {t("adminDiscounts.expiresLabel")}
+          </label>
+          <input
+            id="discount-expires"
+            type="datetime-local"
+            value={expiresAt}
+            onChange={(e) => setExpiresAt(e.target.value)}
+          />
+        </div>
+
+        {discountedDishes.length > 0 && (
+          <div style={{ marginTop: "0.25rem" }}>
+            <label
+              style={{
+                display: "block",
+                fontSize: "0.78rem",
+                color: "var(--muted)",
+                marginBottom: "0.4rem",
+              }}
+            >
+              {t("adminDiscounts.activePromosLabel", {
+                count: discountedDishes.length,
+              })}
+            </label>
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "0.45rem",
+                maxHeight: "145px",
+                overflowY: "auto",
+              }}
+            >
+              {discountedDishes.map((dish) => (
+                <div
+                  key={dish.uid}
+                  className="admin-hours-row"
+                  style={{ padding: "0.45rem 0.75rem" }}
+                >
+                  <div>
+                    <span
+                      className="admin-hours-row__name"
+                      style={{ fontSize: "0.84rem", display: "block" }}
+                    >
+                      {translateDishName(dish.name)}
+                    </span>
+                    {dish.promo_expires_at && (
+                      <small style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
+                        {t("adminDiscounts.expiresAt", {
+                          date: new Date(dish.promo_expires_at).toLocaleString(
+                            i18n.language === "en" ? "en-GB" : "pl-PL",
+                            {
+                              day: "2-digit",
+                              month: "2-digit",
+                              year: "numeric",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            },
+                          ),
+                        })}
+                      </small>
+                    )}
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "0.6rem",
+                    }}
+                  >
+                    <span style={{ fontSize: "0.82rem" }}>
+                      <del style={{ color: "var(--muted)" }}>
+                        {Number(dish.price).toFixed(2)} {currencyLabel}
+                      </del>{" "}
+                      <strong style={{ color: "var(--burgundy)" }}>
+                        {Number(dish.promo_price).toFixed(2)} {currencyLabel}
+                      </strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveDiscount(dish.uid)}
+                      disabled={savingDiscount}
+                      className="admin-settings-modal__cancel"
+                      style={{ padding: "0.25rem 0.6rem", fontSize: "0.74rem" }}
+                    >
+                      {t("adminDiscounts.removeBtn")}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {error && <p className="cart-planning__error">{error}</p>}
+      {successMsg && (
+        <p className="admin-settings-modal__success">{successMsg}</p>
+      )}
+
+      <div className="admin-settings-modal__actions">
+        <button
+          type="button"
+          className="admin-settings-modal__cancel"
+          onClick={onClose}
+          disabled={savingDiscount}
+        >
+          {t("common.close")}
+        </button>
+        <button
+          type="submit"
+          className="cart-sidebar__submit-btn admin-settings-modal__save"
+          disabled={savingDiscount}
+        >
+          {savingDiscount
+            ? t("common.saving")
+            : t("adminDiscounts.activateBtn")}
+        </button>
+      </div>
+    </form>
+  );
+}
 
 function AdminSettingsDialog({ token, onClose }) {
   const { t } = useTranslation();
-  const [activeTab, setActiveTab] = useState("hours"); // 'hours' | 'dishes'
+  const [activeTab, setActiveTab] = useState("hours"); // 'hours' | 'dishes' | 'discounts'
 
   return (
     <div className="cart-overlay admin-modal-overlay" onClick={onClose}>
       <div
-        className={`admin-settings-modal ${activeTab === "dishes" ? "admin-settings-modal--wide" : ""}`}
+        className={`admin-settings-modal ${activeTab !== "hours" ? "admin-settings-modal--wide" : ""}`}
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -1162,7 +1577,11 @@ function AdminSettingsDialog({ token, onClose }) {
           {t("admin.eyebrow")}
         </p>
         <h2 className="admin-settings-modal__title">
-          {activeTab === "hours" ? t("admin.titleHours") : t("admin.titleMenu")}
+          {activeTab === "hours"
+            ? t("admin.titleHours")
+            : activeTab === "dishes"
+              ? t("admin.titleMenu")
+              : t("adminDiscounts.title")}
         </h2>
 
         <div
@@ -1183,14 +1602,23 @@ function AdminSettingsDialog({ token, onClose }) {
           >
             {t("admin.tabMenu")}
           </button>
+          <button
+            type="button"
+            className={`toggle-btn ${activeTab === "discounts" ? "active" : ""}`}
+            onClick={() => setActiveTab("discounts")}
+          >
+            {t("adminDiscounts.tabShort")}
+          </button>
         </div>
 
         <hr style={{ margin: "0 0 18px" }} />
 
         {activeTab === "hours" ? (
           <OpeningHoursTab token={token} onClose={onClose} />
-        ) : (
+        ) : activeTab === "dishes" ? (
           <DishesManagerTab token={token} onClose={onClose} />
+        ) : (
+          <DiscountsManagerTab token={token} onClose={onClose} />
         )}
       </div>
     </div>

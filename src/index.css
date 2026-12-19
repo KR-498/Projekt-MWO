@@ -3556,6 +3556,87 @@ body.subpage .opening-status-pill {
 .opening-status-pill.is-closed .opening-status-pill__dot {
   background: #d9534f;
 }
+/* ==========================================================================
+   LISTA WYBORU POTRAW DO ZNIŻKI W PANELU ADMINA
+   ========================================================================== */
+.admin-discount-list {
+  max-height: 185px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 0.45rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.admin-discount-item {
+  display: grid !important;
+  grid-template-columns: 18px 1fr auto;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  font-size: 0.85rem;
+  margin: 0 !important;
+  line-height: 1.3;
+  transition: background-color 0.15s ease;
+}
+
+.admin-discount-item:hover {
+  background: var(--sand);
+}
+
+.admin-discount-item.is-checked {
+  background: var(--sand);
+}
+
+.admin-discount-item input[type="checkbox"] {
+  width: 16px !important;
+  height: 16px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  accent-color: var(--burgundy);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.admin-discount-item__name {
+  color: var(--ink);
+  font-weight: 400;
+}
+
+.admin-discount-item.is-checked .admin-discount-item__name {
+  font-weight: 600;
+}
+
+.admin-discount-item__price {
+  color: var(--muted);
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+.admin-discount-group-header {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--burgundy);
+  background: var(--sand);
+  padding: 0.35rem 0.6rem;
+  border-radius: 4px;
+  margin-top: 0.25rem;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.admin-discount-group-header:first-child {
+  margin-top: 0;
+}
+
 
 /* ==========================================================================
    GRAFICZNA CAPTCHA PRZY REJESTRACJI UŻYTKOWNIKA

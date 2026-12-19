@@ -150,6 +150,14 @@ app.get("/api/dishes", async (req, res) => {
         d.name,
         d.description,
         d.price,
+        CASE
+          WHEN d.promo_expires_at IS NULL OR d.promo_expires_at > NOW() THEN d.promo_price
+          ELSE NULL
+        END AS promo_price,
+        CASE
+          WHEN d.promo_expires_at IS NULL OR d.promo_expires_at > NOW() THEN d.promo_expires_at
+          ELSE NULL
+        END AS promo_expires_at,
         d.tag,
         d.is_available,
         d.image_url,
@@ -201,30 +209,37 @@ app.get("/api/child-dishes", async (req, res) => {
   try {
     const query = `
       SELECT
-        d.id,
-        d.category_id,
-        d.name,
-        d.description,
-        d.price,
-        d.tag,
-        d.is_available,
-        d.image_url,
-        c.name AS category_name,
-        c.display_order
-      FROM child_dishes d
-             JOIN child_dishes_categories c ON d.category_id = c.id
-      WHERE d.is_available = TRUE
-      ORDER BY c.display_order, d.id;
+        cd.id,
+        cd.category_id,
+        cd.name,
+        cd.description,
+        cd.price,
+        CASE
+          WHEN cd.promo_expires_at IS NULL OR cd.promo_expires_at > NOW() THEN cd.promo_price
+          ELSE NULL
+        END AS promo_price,
+        CASE
+          WHEN cd.promo_expires_at IS NULL OR cd.promo_expires_at > NOW() THEN cd.promo_expires_at
+          ELSE NULL
+        END AS promo_expires_at,
+        cd.tag,
+        cd.is_available,
+        cd.image_url,
+        cdc.name AS category_name,
+        cdc.display_order
+      FROM child_dishes cd
+             JOIN child_dishes_categories cdc ON cd.category_id = cdc.id
+      WHERE cd.is_available = TRUE
+      ORDER BY cdc.display_order, cd.id;
     `;
     const result = await pool.query(query);
     res.json(result.rows.map((row) => formatDishRow(req, row)));
   } catch (err) {
     console.error("Błąd pobierania menu dziecięcego:", err.message);
-    res
-        .status(500)
-        .json({ error: "Błąd serwera podczas pobierania menu dziecięcego" });
+    res.status(500).json({ error: "Błąd serwera podczas pobierania menu dziecięcego" });
   }
 });
+
 
 // Pobieranie godzin otwarcia z bazy danych
 app.get("/api/opening-hours", async (req, res) => {
@@ -426,6 +441,138 @@ app.put("/api/opening-hours", requireAuth, requireAdmin, async (req, res) => {
     client.release();
   }
 });
+
+// Masowe ustawianie promocji z opcjonalną datą wygaśnięcia (tylko admin)
+// Masowe ustawianie promocji dla dań głównych (ID > 0) oraz dziecięcych (ID < 0)
+app.put("/api/admin/dishes/bulk-discount", requireAuth, requireAdmin, async (req, res) => {
+  const { dishIds, discountType, discountValue, expiresAt } = req.body;
+
+  if (!Array.isArray(dishIds) || dishIds.length === 0) {
+    return res.status(400).json({ error: "Zaznacz przynajmniej jedną potrawę z listy." });
+  }
+
+  const numericIds = dishIds.map(Number).filter((id) => Number.isInteger(id) && id !== 0);
+
+  if (numericIds.length === 0) {
+    return res.status(400).json({ error: "Nieprawidłowe identyfikatory potraw." });
+  }
+
+  const mainIds = numericIds.filter((id) => id > 0);
+  const childIds = numericIds.filter((id) => id < 0).map((id) => Math.abs(id));
+
+  const val = Number(String(discountValue).replace(",", "."));
+  if (Number.isNaN(val) || val <= 0) {
+    return res.status(400).json({ error: "Podaj poprawną wartość zniżki większą od 0." });
+  }
+  if (discountType === "percent" && val >= 100) {
+    return res.status(400).json({ error: "Rabat procentowy musi być mniejszy niż 100%." });
+  }
+
+  let parsedExpiresAt = null;
+  if (expiresAt) {
+    const expDate = new Date(expiresAt);
+    if (Number.isNaN(expDate.getTime()) || expDate <= new Date()) {
+      return res.status(400).json({ error: "Data wygaśnięcia promocji musi być w przyszłości." });
+    }
+    parsedExpiresAt = expDate.toISOString();
+  }
+
+  try {
+    const targets = [];
+
+    if (mainIds.length > 0) {
+      const mainRes = await pool.query(
+        "SELECT id, name, price FROM dishes WHERE id = ANY($1::int[]);",
+        [mainIds]
+      );
+      for (const r of mainRes.rows) {
+        targets.push({ table: "dishes", id: r.id, name: r.name, price: Number(r.price) });
+      }
+    }
+
+    if (childIds.length > 0) {
+      const childRes = await pool.query(
+        "SELECT id, name, price FROM child_dishes WHERE id = ANY($1::int[]);",
+        [childIds]
+      );
+      for (const r of childRes.rows) {
+        targets.push({ table: "child_dishes", id: r.id, name: r.name, price: Number(r.price) });
+      }
+    }
+
+    if (targets.length === 0) {
+      return res.status(404).json({ error: "Nie znaleziono wybranych potraw." });
+    }
+
+    for (const item of targets) {
+      const newPromoPrice =
+        discountType === "percent"
+          ? Number((item.price * (1 - val / 100)).toFixed(2))
+          : Number(val.toFixed(2));
+
+      if (newPromoPrice <= 0 || newPromoPrice >= item.price) {
+        return res.status(400).json({
+          error: `Cena po rabacie dla dania „${item.name}” (${newPromoPrice.toFixed(2)} zł) musi być niższa niż regularna (${item.price.toFixed(2)} zł).`,
+        });
+      }
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      for (const item of targets) {
+        const newPromoPrice =
+          discountType === "percent"
+            ? Number((item.price * (1 - val / 100)).toFixed(2))
+            : Number(val.toFixed(2));
+
+        await client.query(
+          `UPDATE ${item.table} SET promo_price = $1, promo_expires_at = $2 WHERE id = $3;`,
+          [newPromoPrice, parsedExpiresAt, item.id]
+        );
+      }
+      await client.query("COMMIT");
+    } catch (dbErr) {
+      await client.query("ROLLBACK");
+      throw dbErr;
+    } finally {
+      client.release();
+    }
+
+    res.json({
+      success: true,
+      message: `Aktywowano promocję dla ${targets.length} potraw!`,
+    });
+  } catch (err) {
+    console.error("Błąd masowej aktualizacji zniżek:", err.message);
+    res.status(500).json({ error: "Błąd serwera podczas zapisywania promocji." });
+  }
+});
+
+// Usuwanie pojedynczej promocji (ID > 0 -> dishes, ID < 0 -> child_dishes)
+app.delete("/api/admin/dishes/:id/discount", requireAuth, requireAdmin, async (req, res) => {
+  const rawId = Number(req.params.id);
+  if (!Number.isInteger(rawId) || rawId === 0) {
+    return res.status(400).json({ error: "Nieprawidłowy identyfikator potrawy." });
+  }
+
+  const table = rawId < 0 ? "child_dishes" : "dishes";
+  const dbId = Math.abs(rawId);
+
+  try {
+    await pool.query(
+      `UPDATE ${table} SET promo_price = NULL, promo_expires_at = NULL WHERE id = $1;`,
+      [dbId]
+    );
+    res.json({ success: true, message: "Promocja została usunięta." });
+  } catch (err) {
+    console.error("Błąd usuwania promocji:", err.message);
+    res.status(500).json({ error: "Błąd serwera podczas usuwania promocji." });
+  }
+});
+
+
+
 
 // ==========================================
 // ZARZĄDZANIE POSIŁKAMI PRZEZ ADMINA (dishes & child_dishes)
@@ -1569,6 +1716,14 @@ app.get("/api/dishes/ranking", async (req, res) => {
                d.name,
                d.description,
                d.price,
+               CASE
+                 WHEN d.promo_expires_at IS NULL OR d.promo_expires_at > NOW() THEN d.promo_price
+                 ELSE NULL
+               END AS promo_price,
+               CASE
+                 WHEN d.promo_expires_at IS NULL OR d.promo_expires_at > NOW() THEN d.promo_expires_at
+                 ELSE NULL
+               END AS promo_expires_at,
                d.tag,
                d.image_url,
                c.name AS category_name,
@@ -1578,7 +1733,7 @@ app.get("/api/dishes/ranking", async (req, res) => {
                     JOIN categories c ON d.category_id = c.id
                     LEFT JOIN dish_reviews r ON r.dish_id = d.id
              WHERE d.is_available = TRUE
-             GROUP BY d.id, d.name, d.description, d.price, d.tag, d.image_url, c.name
+             GROUP BY d.id, d.name, d.description, d.price, d.promo_price, d.promo_expires_at, d.tag, d.image_url, c.name
 
              UNION ALL
 
@@ -1588,6 +1743,14 @@ app.get("/api/dishes/ranking", async (req, res) => {
                d.name,
                d.description,
                d.price,
+               CASE
+                 WHEN d.promo_expires_at IS NULL OR d.promo_expires_at > NOW() THEN d.promo_price
+                 ELSE NULL
+               END AS promo_price,
+               CASE
+                 WHEN d.promo_expires_at IS NULL OR d.promo_expires_at > NOW() THEN d.promo_expires_at
+                 ELSE NULL
+               END AS promo_expires_at,
                d.tag,
                d.image_url,
                c.name AS category_name,
@@ -1597,7 +1760,7 @@ app.get("/api/dishes/ranking", async (req, res) => {
                     JOIN child_dishes_categories c ON d.category_id = c.id
                     LEFT JOIN dish_reviews r ON r.dish_id = -d.id
              WHERE d.is_available = TRUE
-             GROUP BY d.id, d.name, d.description, d.price, d.tag, d.image_url, c.name
+             GROUP BY d.id, d.name, d.description, d.price, d.promo_price, d.promo_expires_at, d.tag, d.image_url, c.name
            ) combined_ranking
       ORDER BY
         CASE WHEN reviews_count > 0 THEN 0 ELSE 1 END,
@@ -1612,6 +1775,71 @@ app.get("/api/dishes/ranking", async (req, res) => {
     res.status(500).json({ error: "Błąd serwera podczas pobierania rankingu." });
   }
 });
+
+// Buduje poprawny URL obrazka na podstawie rekordu z bazy danych
+function resolveDishImageUrl(row) {
+  if (row.image_id) {
+    return `/api/dish-images/${row.image_id}`;
+  }
+  return row.image_url || null;
+}
+
+// Pobieranie zdjęcia dania głównego z bazy danych
+app.get("/api/dish-images/:id", async (req, res) => {
+  const imageId = Number(req.params.id);
+  if (!Number.isInteger(imageId) || imageId <= 0) {
+    return res.status(400).json({ error: "Nieprawidłowy identyfikator zdjęcia." });
+  }
+
+  try {
+    const result = await pool.query(
+      "SELECT mime_type, image_data FROM dish_images WHERE id = $1;",
+      [imageId]
+    );
+    const row = result.rows.at(0);
+
+    if (!row || !row.image_data) {
+      return res.status(404).json({ error: "Nie znaleziono zdjęcia." });
+    }
+
+    res.setHeader("Content-Type", row.mime_type || "image/jpeg");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.send(row.image_data);
+  } catch (err) {
+    console.error("Błąd pobierania zdjęcia z bazy:", err.message);
+    res.status(500).json({ error: "Błąd serwera podczas pobierania zdjęcia." });
+  }
+});
+
+// Pobieranie zdjęcia dania z menu dziecięcego z bazy danych
+app.get("/api/child-dish-images/:id", async (req, res) => {
+  const imageId = Number(req.params.id);
+  if (!Number.isInteger(imageId) || imageId <= 0) {
+    return res.status(400).json({ error: "Nieprawidłowy identyfikator zdjęcia." });
+  }
+
+  try {
+    const result = await pool.query(
+      "SELECT mime_type, image_data FROM child_dish_images WHERE id = $1;",
+      [imageId]
+    );
+    const row = result.rows.at(0);
+
+    if (!row || !row.image_data) {
+      return res.status(404).json({ error: "Nie znaleziono zdjęcia." });
+    }
+
+    res.setHeader("Content-Type", row.mime_type || "image/jpeg");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.send(row.image_data);
+  } catch (err) {
+    console.error("Błąd pobierania zdjęcia dania dziecięcego z bazy:", err.message);
+    res.status(500).json({ error: "Błąd serwera podczas pobierania zdjęcia." });
+  }
+});
+
 
 // Dodawanie oceny do konkretnego dania (dodatnie dishId -> dishes, ujemne dishId -> child_dishes)
 app.post("/api/dishes/:dishId/reviews", requireAuth, async (req, res) => {
