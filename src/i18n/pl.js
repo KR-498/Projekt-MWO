@@ -483,6 +483,15 @@ const pl = {
     cancelDeleteAria: "Anuluj usuwanie",
     saveChanges: "Zapisz zmiany",
   },
+  openingStatus: {
+    closedNow: "Restauracja obecnie zamknięta",
+    opensAt: "Otwieramy o {{time}} (za {{duration}})",
+    openUntil: "Otwarte • do zamknięcia {{duration}} (zamówienia do {{lastOrder}})",
+    closedToday: "Zamknięte na dziś (czynne było do {{time}})",
+    hoursShort: "{{h}} godz.",
+    minutesShort: "{{m}} min",
+  },
+
 };
 
 export default pl;
