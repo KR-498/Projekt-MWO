@@ -99,6 +99,7 @@ app.get("/api/dishes", async (req, res) => {
         d.name,
         d.description,
         d.price,
+        d.promo_price,
         d.tag,
         d.is_available,
         d.image_url,
@@ -375,6 +376,62 @@ app.put("/api/opening-hours", requireAuth, requireAdmin, async (req, res) => {
     client.release();
   }
 });
+
+// Ustawianie lub usuwanie ceny promocyjnej potrawy (tylko dla administratora)
+app.put("/api/admin/dishes/:id/discount", requireAuth, requireAdmin, async (req, res) => {
+  const dishId = Number(req.params.id);
+  const { promoPrice } = req.body; // liczba (np. 34.90) lub null, aby usunąć zniżkę
+
+  if (!Number.isInteger(dishId) || dishId <= 0) {
+    return res.status(400).json({ error: "Nieprawidłowy identyfikator potrawy." });
+  }
+
+  try {
+    const dishRes = await pool.query(
+      "SELECT id, name, price FROM dishes WHERE id = $1;",
+      [dishId]
+    );
+    const dish = dishRes.rows.at(0);
+    if (!dish) {
+      return res.status(404).json({ error: "Nie znaleziono wskazanej potrawy." });
+    }
+
+    if (promoPrice === null || promoPrice === "" || promoPrice === undefined) {
+      await pool.query("UPDATE dishes SET promo_price = NULL WHERE id = $1;", [dishId]);
+      return res.json({
+        success: true,
+        message: `Usunięto promocję dla dania „${dish.name}”.`,
+      });
+    }
+
+    const parsedPromo = Number(promoPrice);
+    const regularPrice = Number(dish.price);
+
+    if (Number.isNaN(parsedPromo) || parsedPromo <= 0) {
+      return res.status(400).json({ error: "Cena promocyjna musi być większa od 0." });
+    }
+
+    if (parsedPromo >= regularPrice) {
+      return res.status(400).json({
+        error: `Cena promocyjna (${parsedPromo.toFixed(2)} zł) musi być niższa niż cena regularna (${regularPrice.toFixed(2)} zł).`,
+      });
+    }
+
+    await pool.query("UPDATE dishes SET promo_price = $1 WHERE id = $2;", [
+      Number(parsedPromo.toFixed(2)),
+      dishId,
+    ]);
+
+    res.json({
+      success: true,
+      message: `Ustawiono cenę promocyjną ${parsedPromo.toFixed(2)} zł dla dania „${dish.name}”.`,
+    });
+  } catch (err) {
+    console.error("Błąd aktualizacji zniżki:", err.message);
+    res.status(500).json({ error: "Błąd serwera podczas zapisywania zniżki." });
+  }
+});
+
 
 // ==========================================
 // ZARZĄDZANIE POSIŁKAMI PRZEZ ADMINA (dishes & child_dishes)
@@ -1406,6 +1463,7 @@ app.get("/api/dishes/ranking", async (req, res) => {
                d.name,
                d.description,
                d.price,
+               d.promo_price,
                d.tag,
                d.image_url,
                c.name AS category_name,
@@ -1415,7 +1473,7 @@ app.get("/api/dishes/ranking", async (req, res) => {
                     JOIN categories c ON d.category_id = c.id
                     LEFT JOIN dish_reviews r ON r.dish_id = d.id
              WHERE d.is_available = TRUE
-             GROUP BY d.id, d.name, d.description, d.price, d.tag, d.image_url, c.name
+             GROUP BY d.id, d.name, d.description, d.price, d.promo_price, d.tag, d.image_url, c.name
 
              UNION ALL
 
@@ -1425,6 +1483,7 @@ app.get("/api/dishes/ranking", async (req, res) => {
                d.name,
                d.description,
                d.price,
+               NULL::numeric AS promo_price,
                d.tag,
                d.image_url,
                c.name AS category_name,
@@ -1449,6 +1508,7 @@ app.get("/api/dishes/ranking", async (req, res) => {
     res.status(500).json({ error: "Błąd serwera podczas pobierania rankingu." });
   }
 });
+
 
 // Dodawanie oceny do konkretnego dania (dodatnie dishId -> dishes, ujemne dishId -> child_dishes)
 app.post("/api/dishes/:dishId/reviews", requireAuth, async (req, res) => {
