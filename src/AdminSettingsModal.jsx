@@ -24,11 +24,12 @@ export default function AdminSettingsModal() {
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
 
-  // Stany zarządzania zniżkami
+  // Stany masowego zarządzania zniżkami
   const [dishes, setDishes] = useState([]);
-  const [selectedDishId, setSelectedDishId] = useState("");
+  const [selectedDishIds, setSelectedDishIds] = useState([]);
   const [discountType, setDiscountType] = useState("percent"); // 'percent' | 'fixed'
   const [discountValue, setDiscountValue] = useState("15");
+  const [expiresAt, setExpiresAt] = useState("");
   const [savingDiscount, setSavingDiscount] = useState(false);
 
   const loadDishes = async () => {
@@ -37,9 +38,6 @@ export default function AdminSettingsModal() {
       const data = await res.json();
       if (res.ok && Array.isArray(data)) {
         setDishes(data);
-        if (data.length > 0 && !selectedDishId) {
-          setSelectedDishId(String(data.at(0).id));
-        }
       }
     } catch {
       // Ignorujemy błąd sieci w tle
@@ -79,9 +77,6 @@ export default function AdminSettingsModal() {
 
         if (Array.isArray(dishesData)) {
           setDishes(dishesData);
-          if (dishesData.length > 0) {
-            setSelectedDishId(String(dishesData.at(0).id));
-          }
         }
       })
       .catch(() => {
@@ -159,47 +154,63 @@ export default function AdminSettingsModal() {
     }
   };
 
-  const selectedDish = dishes.find((d) => String(d.id) === String(selectedDishId));
-  const regularPrice = selectedDish ? Number(selectedDish.price) : 0;
+  const toggleDishSelection = (dishId) => {
+    setError(null);
+    setSuccess(null);
+    setSelectedDishIds((prev) =>
+      prev.includes(dishId) ? prev.filter((id) => id !== dishId) : [...prev, dishId]
+    );
+  };
 
-  const computedPromoPrice = (() => {
-    const val = Number(String(discountValue).replace(",", "."));
-    if (!selectedDish || Number.isNaN(val) || val <= 0) return null;
-    if (discountType === "percent") {
-      if (val >= 100) return null;
-      return Number((regularPrice * (1 - val / 100)).toFixed(2));
+  const handleSelectAllDishes = () => {
+    if (selectedDishIds.length === dishes.length) {
+      setSelectedDishIds([]);
+    } else {
+      setSelectedDishIds(dishes.map((d) => d.id));
     }
-    return Number(val.toFixed(2));
-  })();
+  };
 
-  const handleApplyDiscount = async (e) => {
+  const handleApplyBulkDiscount = async (e) => {
     e.preventDefault();
     setError(null);
     setSuccess(null);
 
-    if (!selectedDish) {
-      setError("Wybierz potrawę z listy.");
+    if (selectedDishIds.length === 0) {
+      setError("Zaznacz przynajmniej jedną potrawę z listy.");
       return;
     }
-    if (!computedPromoPrice || computedPromoPrice <= 0 || computedPromoPrice >= regularPrice) {
-      setError("Podaj poprawną wartość rabatu (cena po zniżce musi być niższa niż regularna).");
+
+    const val = Number(String(discountValue).replace(",", "."));
+    if (Number.isNaN(val) || val <= 0) {
+      setError("Podaj poprawną wartość zniżki większą od 0.");
+      return;
+    }
+    if (discountType === "percent" && val >= 100) {
+      setError("Rabat procentowy musi być mniejszy niż 100%.");
       return;
     }
 
     setSavingDiscount(true);
     try {
-      const res = await fetch(`${API_URL}/api/admin/dishes/${selectedDish.id}/discount`, {
+      const res = await fetch(`${API_URL}/api/admin/dishes/bulk-discount`, {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ promoPrice: computedPromoPrice }),
+        body: JSON.stringify({
+          dishIds: selectedDishIds,
+          discountType,
+          discountValue: val,
+          expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Nie udało się zapisać zniżki.");
 
       setSuccess(data.message);
+      setSelectedDishIds([]);
+      setExpiresAt("");
       await loadDishes();
       window.dispatchEvent(new Event("dishes-updated"));
     } catch (err) {
@@ -215,12 +226,10 @@ export default function AdminSettingsModal() {
     setSavingDiscount(true);
     try {
       const res = await fetch(`${API_URL}/api/admin/dishes/${dishId}/discount`, {
-        method: "PUT",
+        method: "DELETE",
         headers: {
-          "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ promoPrice: null }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Nie udało się usunąć zniżki.");
@@ -262,7 +271,7 @@ export default function AdminSettingsModal() {
         <p className="admin-settings-modal__subtitle">
           {activeTab === "hours"
             ? "Zaznacz dni, w których restauracja jest otwarta, i ustaw godziny przyjmowania gości oraz zamówień."
-            : "Wybierz potrawę z menu, aby aktywować cenę promocyjną lub usunąć obecny rabat."}
+            : "Zaznacz jedną lub kilka potraw, wybierz rodzaj rabatu i opcjonalną datę automatycznego wygaśnięcia."}
         </p>
 
         <div className="cart-planning__toggle" style={{ marginBottom: "1.25rem" }}>
@@ -360,22 +369,52 @@ export default function AdminSettingsModal() {
             </div>
           </form>
         ) : (
-          <form onSubmit={handleApplyDiscount}>
+          <form onSubmit={handleApplyBulkDiscount}>
             <div className="admin-hours-list" style={{ gap: "0.85rem" }}>
               <div className="cart-planning__group" style={{ marginBottom: 0 }}>
-                <label htmlFor="discount-dish">Wybierz potrawę *</label>
-                <select
-                  id="discount-dish"
-                  value={selectedDishId}
-                  onChange={(e) => setSelectedDishId(e.target.value)}
-                >
-                  {dishes.map((dish) => (
-                    <option key={dish.id} value={dish.id}>
-                      {dish.name} ({Number(dish.price).toFixed(2)} zł
-                      {dish.promo_price ? ` → promo ${Number(dish.promo_price).toFixed(2)} zł` : ""})
-                    </option>
-                  ))}
-                </select>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.4rem" }}>
+                  <label style={{ margin: 0 }}>
+                    Wybierz potrawy ({selectedDishIds.length} zaznaczonych) *
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleSelectAllDishes}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      padding: 0,
+                      fontSize: "0.76rem",
+                      color: "var(--burgundy)",
+                      textDecoration: "underline",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {selectedDishIds.length === dishes.length ? "Odznacz wszystkie" : "Zaznacz wszystkie"}
+                  </button>
+                </div>
+
+                <div className="admin-discount-list">
+                  {dishes.map((dish) => {
+                    const checked = selectedDishIds.includes(dish.id);
+                    return (
+                      <label
+                        key={dish.id}
+                        className={`admin-discount-item ${checked ? "is-checked" : ""}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleDishSelection(dish.id)}
+                        />
+                        <span className="admin-discount-item__name">{dish.name}</span>
+                        <span className="admin-discount-item__price">
+                          {Number(dish.price).toFixed(2)} zł
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+
               </div>
 
               <div className="cart-planning__row">
@@ -412,21 +451,17 @@ export default function AdminSettingsModal() {
                 </div>
               </div>
 
-              {selectedDish && (
-                <div className="delivery-info-banner" style={{ margin: 0 }}>
-                  Regularna: <strong>{regularPrice.toFixed(2)} zł</strong>
-                  {computedPromoPrice && computedPromoPrice < regularPrice && (
-                    <>
-                      {" "}
-                      → Promocyjna:{" "}
-                      <strong style={{ color: "var(--burgundy)" }}>
-                        {computedPromoPrice.toFixed(2)} zł
-                      </strong>{" "}
-                      (-{Math.round(((regularPrice - computedPromoPrice) / regularPrice) * 100)}%)
-                    </>
-                  )}
-                </div>
-              )}
+              <div className="cart-planning__group" style={{ marginBottom: 0 }}>
+                <label htmlFor="discount-expires">
+                  Automatyczne wygaśnięcie promocji (opcjonalnie)
+                </label>
+                <input
+                  id="discount-expires"
+                  type="datetime-local"
+                  value={expiresAt}
+                  onChange={(e) => setExpiresAt(e.target.value)}
+                />
+              </div>
 
               {discountedDishes.length > 0 && (
                 <div style={{ marginTop: "0.25rem" }}>
@@ -436,9 +471,23 @@ export default function AdminSettingsModal() {
                   <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem", maxHeight: "145px", overflowY: "auto" }}>
                     {discountedDishes.map((dish) => (
                       <div key={dish.id} className="admin-hours-row" style={{ padding: "0.45rem 0.75rem" }}>
-                        <span className="admin-hours-row__name" style={{ fontSize: "0.84rem" }}>
-                          {dish.name}
-                        </span>
+                        <div>
+                          <span className="admin-hours-row__name" style={{ fontSize: "0.84rem", display: "block" }}>
+                            {dish.name}
+                          </span>
+                          {dish.promo_expires_at && (
+                            <small style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
+                              Wygasa:{" "}
+                              {new Date(dish.promo_expires_at).toLocaleString("pl-PL", {
+                                day: "2-digit",
+                                month: "2-digit",
+                                year: "numeric",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </small>
+                          )}
+                        </div>
                         <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
                           <span style={{ fontSize: "0.82rem" }}>
                             <del style={{ color: "var(--muted)" }}>{Number(dish.price).toFixed(2)} zł</del>{" "}

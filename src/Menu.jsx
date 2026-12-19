@@ -436,16 +436,68 @@ export default function Menu() {
                     onClick={() => handleOpenOrdering(dish)}
                   >
                     <img
-                      src={dish.image_url}
-                      alt={localizedName}
-                      className="dish-card__img"
+                      src={
+                        dish.image_url?.startsWith("/api/")
+                          ? `http://localhost:4000${dish.image_url}`
+                          : dish.image_url
+                      }
+                      alt={dish.name}
+                      className="dish-card__img" // w Ranking.jsx zostaw className="ranking-item__img"
                     />
                     <div>
                       <div className="dish__row">
                         <h3>{localizedName}</h3>
                         <div className="dish__line"></div>
                         <span className="price">
-                          {getEffectivePrice(dish).toFixed(2)} {currencyLabel}
+                          {(() => {
+                          const regPrice = parseNumericPrice(dish.price);
+                          const effPrice = getEffectivePrice(dish);
+                          const hasPromo = effPrice > 0 && effPrice < regPrice;
+                          const discountPct = hasPromo ? Math.round(((regPrice - effPrice) / regPrice) * 100) : 0;
+
+                          return (
+                            <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "0.15rem" }}>
+                              {hasPromo ? (
+                                <>
+                                  <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
+                                    <del style={{ color: "var(--muted)", fontSize: "0.85rem" }}>
+                                      {regPrice.toFixed(2)} zł
+                                    </del>
+                                    <span className="price" style={{ color: "var(--burgundy)", fontWeight: 700 }}>
+                                      {effPrice.toFixed(2)} zł
+                                    </span>
+                                    <span
+                                      style={{
+                                        background: "var(--burgundy)",
+                                        color: "#fff",
+                                        fontSize: "0.68rem",
+                                        fontWeight: 600,
+                                        padding: "1px 6px",
+                                        borderRadius: "4px",
+                                      }}
+                                    >
+                                      -{discountPct}%
+                                    </span>
+                                  </div>
+                                  {dish.promo_expires_at && (
+                                    <small style={{ fontSize: "0.7rem", color: "var(--muted)" }}>
+                                      Promocja do:{" "}
+                                      {new Date(dish.promo_expires_at).toLocaleString("pl-PL", {
+                                        day: "2-digit",
+                                        month: "2-digit",
+                                        hour: "2-digit",
+                                        minute: "2-digit",
+                                      })}
+                                    </small>
+                                  )}
+                                </>
+                            ) : (
+                              <span className="price">{regPrice.toFixed(2)} zł</span>
+                            )}
+                          </div>
+                        );
+                      })()}
+
                         </span>
                       </div>
                       <p>{translateDishDescription(dish.description)}</p>
