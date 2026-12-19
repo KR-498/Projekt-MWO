@@ -565,6 +565,8 @@ const pl = {
     discountRemoved: "Promocja została usunięta.",
     errMissingTimes: "Uzupełnij godziny otwarcia i zamknięcia dla: {{day}}.",
     errTimeOrder: "Godzina otwarcia musi być wcześniejsza niż zamknięcia ({{day}}).",
+    tabShort: "Zniżki",
+
     days: {
       mon: "Poniedziałek",
       tue: "Wtorek",

@@ -658,6 +658,8 @@ const en = {
     discountRemoved: "Promotion has been removed.",
     errMissingTimes: "Please fill in opening and closing times for: {{day}}.",
     errTimeOrder: "Opening time must be earlier than closing time ({{day}}).",
+        tabShort: "Discounts",
+
     days: {
       mon: "Monday",
       tue: "Tuesday",
