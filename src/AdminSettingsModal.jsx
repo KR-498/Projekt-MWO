@@ -1,16 +1,17 @@
 import { useState, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { useAuth } from "./AuthContext";
 
 const API_URL = "http://localhost:4000";
 
 const ALL_DAYS = [
-  "Poniedziałek",
-  "Wtorek",
-  "Środa",
-  "Czwartek",
-  "Piątek",
-  "Sobota",
-  "Niedziela",
+  { key: "mon", label: "Poniedziałek" },
+  { key: "tue", label: "Wtorek" },
+  { key: "wed", label: "Środa" },
+  { key: "thu", label: "Czwartek" },
+  { key: "fri", label: "Piątek" },
+  { key: "sat", label: "Sobota" },
+  { key: "sun", label: "Niedziela" },
 ];
 
 function mapAllDishes(mainList, childList) {
@@ -28,20 +29,19 @@ function mapAllDishes(mainList, childList) {
 }
 
 export default function AdminSettingsModal() {
+  const { t, i18n } = useTranslation();
   const { isAdmin, isAdminSettingsOpen, setIsAdminSettingsOpen, token } = useAuth();
-  const [activeTab, setActiveTab] = useState("hours"); // 'hours' | 'discounts'
+  const [activeTab, setActiveTab] = useState("hours");
 
-  // Stany godzin otwarcia dla pełnych 7 dni tygodnia
   const [schedule, setSchedule] = useState([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
 
-  // Stany masowego zarządzania zniżkami
   const [dishes, setDishes] = useState([]);
   const [selectedDishIds, setSelectedDishIds] = useState([]);
-  const [discountType, setDiscountType] = useState("percent"); // 'percent' | 'fixed'
+  const [discountType, setDiscountType] = useState("percent");
   const [discountValue, setDiscountValue] = useState("15");
   const [expiresAt, setExpiresAt] = useState("");
   const [savingDiscount, setSavingDiscount] = useState(false);
@@ -74,16 +74,17 @@ export default function AdminSettingsModal() {
     ])
       .then(([hoursData, mainData, childData]) => {
         const rows = Array.isArray(hoursData) ? hoursData : [];
-        const mergedSchedule = ALL_DAYS.map((dayName, idx) => {
+        const mergedSchedule = ALL_DAYS.map((dayObj, idx) => {
           const matched = rows.find(
             (r) =>
               String(r.days_label || "").trim().toLowerCase() ===
-              dayName.toLowerCase()
+              dayObj.label.toLowerCase()
           );
           const closed = !matched || !matched.open_time || !matched.close_time;
           return {
             id: matched ? matched.id : `virtual-${idx + 1}`,
-            days_label: matched ? matched.days_label : dayName,
+            day_key: dayObj.key,
+            days_label: matched ? matched.days_label : dayObj.label,
             display_order: matched?.display_order ?? idx + 1,
             is_closed: closed,
             open_time: matched?.open_time ? String(matched.open_time).slice(0, 5) : "17:00",
@@ -94,14 +95,15 @@ export default function AdminSettingsModal() {
         setDishes(mapAllDishes(mainData, childData));
       })
       .catch(() => {
-        setError("Nie udało się pobrać danych z serwera.");
+        setError(t("adminDiscounts.fetchError"));
       })
       .finally(() => {
         setLoading(false);
       });
-  }, [isAdminSettingsOpen, isAdmin]);
-
+  }, [isAdminSettingsOpen, isAdmin, t]);
   if (!isAdminSettingsOpen || !isAdmin) return null;
+
+  const getDayLabel = (row) => t(`adminDiscounts.days.${row.day_key}`);
 
   const handleClose = () => {
     if (saving || savingDiscount) return;
@@ -126,11 +128,11 @@ export default function AdminSettingsModal() {
     for (const row of schedule) {
       if (!row.is_closed) {
         if (!row.open_time || !row.close_time) {
-          setError(`Uzupełnij godziny otwarcia i zamknięcia dla: ${row.days_label}.`);
+          setError(t("adminDiscounts.errMissingTimes", { day: getDayLabel(row) }));
           return;
         }
         if (row.open_time >= row.close_time) {
-          setError(`Godzina otwarcia musi być wcześniejsza niż zamknięcia (${row.days_label}).`);
+          setError(t("adminDiscounts.errTimeOrder", { day: getDayLabel(row) }));
           return;
         }
       }
@@ -157,10 +159,10 @@ export default function AdminSettingsModal() {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Nie udało się zapisać godzin otwarcia.");
+        throw new Error(data.error || t("adminDiscounts.saveError"));
       }
 
-      setSuccess("Godziny otwarcia zostały zaktualizowane.");
+      setSuccess(t("adminDiscounts.saveSuccess"));
       window.dispatchEvent(new Event("opening-hours-updated"));
     } catch (err) {
       setError(err.message);
@@ -191,20 +193,21 @@ export default function AdminSettingsModal() {
     setSuccess(null);
 
     if (selectedDishIds.length === 0) {
-      setError("Zaznacz przynajmniej jedną potrawę z listy.");
+      setError(t("adminDiscounts.errSelectDish"));
       return;
     }
 
     const val = Number(String(discountValue).replace(",", "."));
     if (Number.isNaN(val) || val <= 0) {
-      setError("Podaj poprawną wartość zniżki większą od 0.");
+      setError(t("adminDiscounts.errInvalidValue"));
       return;
     }
     if (discountType === "percent" && val >= 100) {
-      setError("Rabat procentowy musi być mniejszy niż 100%.");
+      setError(t("adminDiscounts.errMaxPercent"));
       return;
     }
 
+    const appliedCount = selectedDishIds.length;
     setSavingDiscount(true);
     try {
       const res = await fetch(`${API_URL}/api/admin/dishes/bulk-discount`, {
@@ -221,9 +224,9 @@ export default function AdminSettingsModal() {
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Nie udało się zapisać zniżki.");
+      if (!res.ok) throw new Error(data.error || t("adminDiscounts.errSave"));
 
-      setSuccess(data.message);
+      setSuccess(t("adminDiscounts.discountSuccess", { count: appliedCount }));
       setSelectedDishIds([]);
       setExpiresAt("");
       await loadDishes();
@@ -247,9 +250,9 @@ export default function AdminSettingsModal() {
         },
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Nie udało się usunąć zniżki.");
+      if (!res.ok) throw new Error(data.error || t("adminDiscounts.errRemove"));
 
-      setSuccess(data.message);
+      setSuccess(t("adminDiscounts.discountRemoved"));
       await loadDishes();
       window.dispatchEvent(new Event("dishes-updated"));
     } catch (err) {
@@ -275,18 +278,16 @@ export default function AdminSettingsModal() {
           type="button"
           className="admin-settings-modal__close"
           onClick={handleClose}
-          aria-label="Zamknij"
+          aria-label={t("adminDiscounts.closeAria")}
         >
           ×
         </button>
 
         <h2 id="admin-settings-title" className="admin-settings-modal__title">
-          {activeTab === "hours" ? "Godziny otwarcia" : "Zniżki na potrawy"}
+          {activeTab === "hours" ? t("adminDiscounts.hoursTitle") : t("adminDiscounts.title")}
         </h2>
         <p className="admin-settings-modal__subtitle">
-          {activeTab === "hours"
-            ? "Zaznacz dni, w których restauracja jest otwarta, i ustaw godziny przyjmowania gości oraz zamówień."
-            : "Zaznacz jedną lub kilka potraw, wybierz rodzaj rabatu i opcjonalną datę automatycznego wygaśnięcia."}
+          {activeTab === "hours" ? t("adminDiscounts.hoursSubtitle") : t("adminDiscounts.subtitle")}
         </p>
 
         <div className="cart-planning__toggle" style={{ marginBottom: "1.25rem" }}>
@@ -299,7 +300,7 @@ export default function AdminSettingsModal() {
               setSuccess(null);
             }}
           >
-            Godziny otwarcia
+            {t("adminDiscounts.tabHours")}
           </button>
           <button
             type="button"
@@ -310,12 +311,12 @@ export default function AdminSettingsModal() {
               setSuccess(null);
             }}
           >
-            Zniżki ({discountedDishes.length})
+            {t("adminDiscounts.tabDiscounts", { count: discountedDishes.length })}
           </button>
         </div>
 
         {loading ? (
-          <p className="admin-settings-modal__loading">Wczytywanie danych...</p>
+          <p className="admin-settings-modal__loading">{t("adminDiscounts.loading")}</p>
         ) : activeTab === "hours" ? (
           <form onSubmit={handleSave}>
             <div className="admin-hours-list">
@@ -332,11 +333,11 @@ export default function AdminSettingsModal() {
                         updateRow(row.id, { is_closed: !e.target.checked })
                       }
                     />
-                    <span className="admin-hours-row__name">{row.days_label}</span>
+                    <span className="admin-hours-row__name">{getDayLabel(row)}</span>
                   </label>
 
                   {row.is_closed ? (
-                    <span className="admin-hours-row__closed-label">Zamknięte</span>
+                    <span className="admin-hours-row__closed-label">{t("adminDiscounts.closed")}</span>
                   ) : (
                     <div className="admin-hours-row__inputs">
                       <input
@@ -345,7 +346,7 @@ export default function AdminSettingsModal() {
                         onChange={(e) =>
                           updateRow(row.id, { open_time: e.target.value })
                         }
-                        aria-label={`Godzina otwarcia (${row.days_label})`}
+                        aria-label={`${t("adminDiscounts.openTimeAria")} (${getDayLabel(row)})`}
                       />
                       <span className="admin-hours-row__sep">–</span>
                       <input
@@ -354,7 +355,7 @@ export default function AdminSettingsModal() {
                         onChange={(e) =>
                           updateRow(row.id, { close_time: e.target.value })
                         }
-                        aria-label={`Godzina zamknięcia (${row.days_label})`}
+                        aria-label={`${t("adminDiscounts.closeTimeAria")} (${getDayLabel(row)})`}
                       />
                     </div>
                   )}
@@ -372,14 +373,14 @@ export default function AdminSettingsModal() {
                 onClick={handleClose}
                 disabled={saving}
               >
-                Anuluj
+                {t("adminDiscounts.cancel")}
               </button>
               <button
                 type="submit"
                 className="cart-sidebar__submit-btn admin-settings-modal__save"
                 disabled={saving}
               >
-                {saving ? "Zapisywanie..." : "Zapisz zmiany"}
+                {saving ? t("adminDiscounts.saving") : t("adminDiscounts.save")}
               </button>
             </div>
           </form>
@@ -389,7 +390,7 @@ export default function AdminSettingsModal() {
               <div className="cart-planning__group" style={{ marginBottom: 0 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.4rem" }}>
                   <label style={{ margin: 0 }}>
-                    Wybierz potrawy ({selectedDishIds.length} zaznaczonych) *
+                    {t("adminDiscounts.selectDishesLabel", { count: selectedDishIds.length })}
                   </label>
                   <button
                     type="button"
@@ -404,7 +405,9 @@ export default function AdminSettingsModal() {
                       cursor: "pointer",
                     }}
                   >
-                    {selectedDishIds.length === dishes.length ? "Odznacz wszystkie" : "Zaznacz wszystkie"}
+                    {selectedDishIds.length === dishes.length
+                      ? t("adminDiscounts.deselectAll")
+                      : t("adminDiscounts.selectAll")}
                   </button>
                 </div>
 
@@ -412,7 +415,7 @@ export default function AdminSettingsModal() {
                   {dishes.some((d) => !d.is_kids_dish) && (
                     <>
                       <div className="admin-discount-group-header">
-                        Menu Główne
+                        {t("adminDiscounts.groupMain")}
                       </div>
                       {dishes
                         .filter((d) => !d.is_kids_dish)
@@ -441,7 +444,7 @@ export default function AdminSettingsModal() {
                   {dishes.some((d) => d.is_kids_dish) && (
                     <>
                       <div className="admin-discount-group-header">
-                        Menu Dziecięce
+                        {t("adminDiscounts.groupKids")}
                       </div>
                       {dishes
                         .filter((d) => d.is_kids_dish)
@@ -471,7 +474,7 @@ export default function AdminSettingsModal() {
 
               <div className="cart-planning__row">
                 <div className="cart-planning__group" style={{ marginBottom: 0 }}>
-                  <label htmlFor="discount-type">Rodzaj rabatu</label>
+                  <label htmlFor="discount-type">{t("adminDiscounts.discountTypeLabel")}</label>
                   <select
                     id="discount-type"
                     value={discountType}
@@ -480,14 +483,16 @@ export default function AdminSettingsModal() {
                       setDiscountValue(e.target.value === "percent" ? "15" : "");
                     }}
                   >
-                    <option value="percent">Procentowy (%)</option>
-                    <option value="fixed">Nowa cena (zł)</option>
+                    <option value="percent">{t("adminDiscounts.typePercent")}</option>
+                    <option value="fixed">{t("adminDiscounts.typeFixed")}</option>
                   </select>
                 </div>
 
                 <div className="cart-planning__group" style={{ marginBottom: 0 }}>
                   <label htmlFor="discount-value">
-                    {discountType === "percent" ? "Rabat (%)" : "Nowa cena (zł)"}
+                    {discountType === "percent"
+                      ? t("adminDiscounts.discountValuePercent")
+                      : t("adminDiscounts.discountValueFixed")}
                   </label>
                   <input
                     id="discount-value"
@@ -495,7 +500,11 @@ export default function AdminSettingsModal() {
                     step={discountType === "percent" ? "1" : "0.01"}
                     min="1"
                     max={discountType === "percent" ? "99" : undefined}
-                    placeholder={discountType === "percent" ? "np. 20" : "np. 32.00"}
+                    placeholder={
+                      discountType === "percent"
+                        ? t("adminDiscounts.placeholderPercent")
+                        : t("adminDiscounts.placeholderFixed")
+                    }
                     value={discountValue}
                     onChange={(e) => setDiscountValue(e.target.value)}
                     required
@@ -504,9 +513,7 @@ export default function AdminSettingsModal() {
               </div>
 
               <div className="cart-planning__group" style={{ marginBottom: 0 }}>
-                <label htmlFor="discount-expires">
-                  Automatyczne wygaśnięcie promocji (opcjonalnie)
-                </label>
+                <label htmlFor="discount-expires">{t("adminDiscounts.expiresLabel")}</label>
                 <input
                   id="discount-expires"
                   type="datetime-local"
@@ -518,7 +525,7 @@ export default function AdminSettingsModal() {
               {discountedDishes.length > 0 && (
                 <div style={{ marginTop: "0.25rem" }}>
                   <label style={{ display: "block", fontSize: "0.78rem", color: "var(--muted)", marginBottom: "0.4rem" }}>
-                    Aktywne promocje ({discountedDishes.length}):
+                    {t("adminDiscounts.activePromosLabel", { count: discountedDishes.length })}
                   </label>
                   <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem", maxHeight: "145px", overflowY: "auto" }}>
                     {discountedDishes.map((dish) => (
@@ -529,13 +536,17 @@ export default function AdminSettingsModal() {
                           </span>
                           {dish.promo_expires_at && (
                             <small style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
-                              Wygasa:{" "}
-                              {new Date(dish.promo_expires_at).toLocaleString("pl-PL", {
-                                day: "2-digit",
-                                month: "2-digit",
-                                year: "numeric",
-                                hour: "2-digit",
-                                minute: "2-digit",
+                              {t("adminDiscounts.expiresAt", {
+                                date: new Date(dish.promo_expires_at).toLocaleString(
+                                  i18n.language === "en" ? "en-GB" : "pl-PL",
+                                  {
+                                    day: "2-digit",
+                                    month: "2-digit",
+                                    year: "numeric",
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  }
+                                ),
                               })}
                             </small>
                           )}
@@ -552,7 +563,7 @@ export default function AdminSettingsModal() {
                             className="admin-settings-modal__cancel"
                             style={{ padding: "0.25rem 0.6rem", fontSize: "0.74rem" }}
                           >
-                            Usuń
+                            {t("adminDiscounts.removeBtn")}
                           </button>
                         </div>
                       </div>
@@ -572,14 +583,14 @@ export default function AdminSettingsModal() {
                 onClick={handleClose}
                 disabled={savingDiscount}
               >
-                Anuluj
+                {t("adminDiscounts.cancel")}
               </button>
               <button
                 type="submit"
                 className="cart-sidebar__submit-btn admin-settings-modal__save"
                 disabled={savingDiscount}
               >
-                {savingDiscount ? "Zapisywanie..." : "Aktywuj zniżkę"}
+                {savingDiscount ? t("adminDiscounts.saving") : t("adminDiscounts.activateBtn")}
               </button>
             </div>
           </form>

@@ -481,12 +481,13 @@ export default function Menu() {
                                   </div>
                                   {dish.promo_expires_at && (
                                     <small style={{ fontSize: "0.7rem", color: "var(--muted)" }}>
-                                      Promocja do:{" "}
-                                      {new Date(dish.promo_expires_at).toLocaleString("pl-PL", {
-                                        day: "2-digit",
-                                        month: "2-digit",
-                                        hour: "2-digit",
-                                        minute: "2-digit",
+                                      {t("menu.promoUntil", {
+                                        date: new Date(dish.promo_expires_at).toLocaleString(i18n.language === "en" ? "en-GB" : "pl-PL", {
+                                          day: "2-digit",
+                                          month: "2-digit",
+                                          hour: "2-digit",
+                                          minute: "2-digit",
+                                        }),
                                       })}
                                     </small>
                                   )}
