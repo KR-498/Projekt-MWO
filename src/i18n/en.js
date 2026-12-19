@@ -487,6 +487,13 @@ const en = {
     toastCloseAria: "Close notification",
     loginFailed: "Sign-in failed.",
     registerFailed: "Registration failed.",
+    captchaLabel: "Security Code (CAPTCHA) *",
+    captchaPlaceholder: "Enter 6 characters",
+    captchaRefresh: "Generate a new CAPTCHA code",
+    captchaAlt: "Security CAPTCHA image",
+    captchaLoading: "Loading code...",
+    captchaLoadError: "Failed to load CAPTCHA (restart backend server).",
+    errCaptchaLength: "Please enter all 6 characters shown in the CAPTCHA image.",
   },
   orders: {
     fetchError: "Failed to load your orders.",

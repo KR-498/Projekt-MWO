@@ -69,11 +69,11 @@ export function AuthProvider({ children }) {
     );
   };
 
-  const register = async (name, email, phone, password) => {
+  const register = async (name, email, phone, password, captchaId, captchaCode) => {
     const res = await fetch('http://localhost:4000/api/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, email, phone, password }),
+      body: JSON.stringify({ name, email, phone, password, captchaId, captchaCode }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || t('auth.registerFailed'));

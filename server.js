@@ -5,6 +5,7 @@ import dotenv from "dotenv";
 import nodemailer from "nodemailer";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import crypto from "node:crypto";
 
 dotenv.config();
 
@@ -1150,8 +1151,126 @@ app.delete(
 );
 
 // ==========================================
-// AUTORYZACJA UŻYTKOWNIKÓW (users)
+// AUTORYZACJA UŻYTKOWNIKÓW (users) + CAPTCHA
 // ==========================================
+
+const CAPTCHA_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const CAPTCHA_TTL_MS = 5 * 60 * 1000; // 5 minut ważności
+const captchaChallenges = new Map();
+
+function cleanupExpiredCaptchas() {
+  const now = Date.now();
+  for (const [id, entry] of captchaChallenges.entries()) {
+    if (entry.expiresAt <= now) {
+      captchaChallenges.delete(id);
+    }
+  }
+  while (captchaChallenges.size > 2000) {
+    const oldestKey = captchaChallenges.keys().next().value;
+    if (!oldestKey) break;
+    captchaChallenges.delete(oldestKey);
+  }
+}
+
+function randomCaptchaChar() {
+  return CAPTCHA_CHARS[crypto.randomInt(0, CAPTCHA_CHARS.length)];
+}
+
+/**
+ * Generuje 6-znakowy kod CAPTCHA z dokładnie 21,37% szansy (2137 / 10000),
+ * że w kodzie pojawi się spójny ciąg "2137".
+ */
+function generateCaptchaCode() {
+  const include2137 = crypto.randomInt(0, 10000) < 2137;
+
+  if (include2137) {
+    const insertPos = crypto.randomInt(0, 3); // indeks 0, 1 lub 2 w 6-znakowym ciągu
+    const chars = [];
+    for (let i = 0; i < insertPos; i += 1) {
+      chars.push(randomCaptchaChar());
+    }
+    chars.push("2", "1", "3", "7");
+    while (chars.length < 6) {
+      chars.push(randomCaptchaChar());
+    }
+    return chars.join("");
+  }
+
+  let code = "";
+  do {
+    let candidate = "";
+    for (let i = 0; i < 6; i += 1) {
+      candidate += randomCaptchaChar();
+    }
+    code = candidate;
+  } while (code.includes("2137"));
+
+  return code;
+}
+
+function buildCaptchaSvgDataUrl(code) {
+  const width = 220;
+  const height = 64;
+  const palette = ["#6e1e2b", "#24201c", "#4f5436", "#511620", "#7a2332"];
+
+  let noiseLines = "";
+  for (let i = 0; i < 5; i += 1) {
+    const x1 = crypto.randomInt(4, 40);
+    const y1 = crypto.randomInt(8, height - 8);
+    const cx = crypto.randomInt(70, 150);
+    const cy = crypto.randomInt(4, height - 4);
+    const x2 = crypto.randomInt(width - 40, width - 4);
+    const y2 = crypto.randomInt(8, height - 8);
+    const stroke = palette[i % palette.length];
+    noiseLines += `<path d="M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}" fill="none" stroke="${stroke}" stroke-width="1.4" stroke-opacity="0.32" />`;
+  }
+
+  let noiseDots = "";
+  for (let i = 0; i < 28; i += 1) {
+    const cx = crypto.randomInt(6, width - 6);
+    const cy = crypto.randomInt(6, height - 6);
+    const r = (crypto.randomInt(10, 24) / 10).toFixed(1);
+    const fill = palette[i % palette.length];
+    noiseDots += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" fill-opacity="0.24" />`;
+  }
+
+  const lettersSvg = Array.from(code)
+      .map((ch, idx) => {
+        const x = 25 + idx * 31 + crypto.randomInt(-2, 3);
+        const y = 42 + crypto.randomInt(-4, 5);
+        const angle = crypto.randomInt(-16, 17);
+        const color = palette[(idx + crypto.randomInt(0, 2)) % palette.length];
+        return `<text x="${x}" y="${y}" fill="${color}" font-family="'Courier New', Georgia, monospace" font-size="29" font-weight="700" text-anchor="middle" transform="rotate(${angle} ${x} ${y - 8})">${ch}</text>`;
+      })
+      .join("");
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+    <rect width="100%" height="100%" rx="6" fill="#f3efe7" stroke="#d8cfc0" stroke-width="1.5" />
+    ${noiseDots}
+    ${noiseLines}
+    ${lettersSvg}
+  </svg>`;
+
+  return `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`;
+}
+
+// Pobranie nowego wyzwania CAPTCHA do rejestracji
+app.get("/api/auth/captcha", (_req, res) => {
+  cleanupExpiredCaptchas();
+  const code = generateCaptchaCode();
+  const captchaId = crypto.randomUUID();
+
+  captchaChallenges.set(captchaId, {
+    code,
+    expiresAt: Date.now() + CAPTCHA_TTL_MS,
+  });
+
+  res.setHeader("Cache-Control", "no-store");
+  res.json({
+    captchaId,
+    image: buildCaptchaSvgDataUrl(code),
+  });
+});
 
 const PASSWORD_RULES = [
   { id: "len", label: "minimum 8 znaków", test: (pwd) => pwd.length >= 8 },
@@ -1180,13 +1299,35 @@ function validatePasswordStrength(password) {
   return failedRule ? `Hasło nie spełnia wymagań: ${failedRule.label}.` : null;
 }
 
-// REJESTRACJA NOWEGO UŻYTKOWNIKA
+// REJESTRACJA NOWEGO UŻYTKOWNIKA (z weryfikacją 6-znakowej CAPTCHY)
 app.post("/api/auth/register", async (req, res) => {
-  const { name, email, phone, password } = req.body;
+  const { name, email, phone, password, captchaId, captchaCode } = req.body;
 
   if (!name?.trim() || !email?.trim() || !password) {
     return res.status(400).json({
       error: "Podaj imię, poprawny e-mail oraz hasło.",
+    });
+  }
+
+  cleanupExpiredCaptchas();
+  const normalizedCaptchaInput = String(captchaCode || "").trim().toUpperCase();
+  if (!captchaId || normalizedCaptchaInput.length !== 6) {
+    return res.status(400).json({
+      error: "Przepisz 6-znakowy kod CAPTCHA z obrazka.",
+    });
+  }
+
+  const storedChallenge = captchaChallenges.get(String(captchaId));
+  // Jednorazowe zużycie tokenu CAPTCHA (ochrona przed atakiem replay)
+  captchaChallenges.delete(String(captchaId));
+
+  if (
+      !storedChallenge ||
+      storedChallenge.expiresAt <= Date.now() ||
+      storedChallenge.code.toUpperCase() !== normalizedCaptchaInput
+  ) {
+    return res.status(400).json({
+      error: "Nieprawidłowy lub wygasły kod CAPTCHA. Spróbuj ponownie.",
     });
   }
 
