@@ -3443,3 +3443,116 @@ body.subpage .nav-orders-btn:hover {
 .password-toggle-btn:active {
   transform: translateY(-50%) scale(0.92);
 }
+/* ==========================================================================
+   NAPRAWA UKŁADU NAWIGACJI (ZAPOBIEGANIE SPADANIU KOSZYKA DO 2. LINII)
+   ========================================================================== */
+#hednav .nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap !important;
+  gap: 1rem !important;
+}
+
+#hednav .nav-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 0.35rem;
+}
+
+#hednav .nav-links a {
+  white-space: nowrap;
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+}
+
+.nav-user {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+  white-space: nowrap;
+}
+
+/* Przycinanie bardzo długich imion wielokropkiem (np. "Maksymilian..." -> "Maksymi...") */
+.nav-user__greeting {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  white-space: nowrap;
+}
+
+.nav-user__greeting strong {
+  display: inline-block;
+  max-width: 95px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
+.nav-orders-btn,
+.nav-user__logout,
+.nav-login-btn {
+  white-space: nowrap;
+  padding: 0.35rem 0.65rem;
+}
+/* ==========================================================================
+   LICZNIK DO ZAMKNIĘCIA RESTAURACJI W PRAWYM GÓRNYM ROGU NAGŁÓWKA
+   ========================================================================== */
+#hednav .site-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.opening-status-bar {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+.opening-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-family: var(--sans);
+  font-size: 0.88rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  padding: 0.5rem 1.15rem;
+  border-radius: 999px;
+  background: rgba(20, 17, 15, 0.55);
+  color: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  backdrop-filter: blur(6px);
+}
+
+body.subpage .opening-status-pill {
+  background: var(--sand);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+.opening-status-pill__dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+
+.opening-status-pill.is-open .opening-status-pill__dot {
+  background: #4caf50;
+  box-shadow: 0 0 6px rgba(76, 175, 80, 0.8);
+}
+
+.opening-status-pill.is-soon .opening-status-pill__dot {
+  background: #e0a800;
+}
+
+.opening-status-pill.is-closed .opening-status-pill__dot {
+  background: #d9534f;
+}

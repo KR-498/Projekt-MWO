@@ -6,6 +6,7 @@ import { useAuth } from './AuthContext';
 import CartSidebar from './CartSidebar';
 import MyOrdersModal from './MyOrdersModal';
 import logo from './assets/logo.png';
+import OpeningStatusBadge from './OpeningStatusBadge';
 
 export default function Navbar() {
     const { t } = useTranslation();
@@ -29,6 +30,7 @@ export default function Navbar() {
                         <small>RISTORANTE ITALIANO</small>
                     </div>
                 </NavLink>
+                <OpeningStatusBadge />
             </div>
 
             <nav className="nav" style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
@@ -110,7 +112,7 @@ export default function Navbar() {
                     )}
                 </button>
             </nav>
-
+            
             <CartSidebar />
             <MyOrdersModal isOpen={isMyOrdersOpen} onClose={() => setIsMyOrdersOpen(false)} />
         </header>

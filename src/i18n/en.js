@@ -578,6 +578,15 @@ const en = {
     cancelDeleteAria: "Cancel deletion",
     saveChanges: "Save Changes",
   },
+  openingStatus: {
+    closedNow: "Restaurant is currently closed",
+    opensAt: "Opens at {{time}} (in {{duration}})",
+    openUntil: "Open • closes in {{duration}} (orders until {{lastOrder}})",
+    closedToday: "Closed for today (was open until {{time}})",
+    hoursShort: "{{h}} hr",
+    minutesShort: "{{m}} min",
+  },
+
 };
 
 export default en;
