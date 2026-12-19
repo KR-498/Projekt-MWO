@@ -1776,41 +1776,7 @@ app.get("/api/dishes/ranking", async (req, res) => {
   }
 });
 
-// Buduje poprawny URL obrazka na podstawie rekordu z bazy danych
-function resolveDishImageUrl(row) {
-  if (row.image_id) {
-    return `/api/dish-images/${row.image_id}`;
-  }
-  return row.image_url || null;
-}
 
-// Pobieranie zdjęcia dania głównego z bazy danych
-app.get("/api/dish-images/:id", async (req, res) => {
-  const imageId = Number(req.params.id);
-  if (!Number.isInteger(imageId) || imageId <= 0) {
-    return res.status(400).json({ error: "Nieprawidłowy identyfikator zdjęcia." });
-  }
-
-  try {
-    const result = await pool.query(
-      "SELECT mime_type, image_data FROM dish_images WHERE id = $1;",
-      [imageId]
-    );
-    const row = result.rows.at(0);
-
-    if (!row || !row.image_data) {
-      return res.status(404).json({ error: "Nie znaleziono zdjęcia." });
-    }
-
-    res.setHeader("Content-Type", row.mime_type || "image/jpeg");
-    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-    res.setHeader("Cache-Control", "public, max-age=86400");
-    res.send(row.image_data);
-  } catch (err) {
-    console.error("Błąd pobierania zdjęcia z bazy:", err.message);
-    res.status(500).json({ error: "Błąd serwera podczas pobierania zdjęcia." });
-  }
-});
 
 // Pobieranie zdjęcia dania z menu dziecięcego z bazy danych
 app.get("/api/child-dish-images/:id", async (req, res) => {
