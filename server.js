@@ -858,6 +858,7 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
     }
 
     let nextPromoPrice = existing.promo_price;
+    let nextPromoExpiresAt = existing.promo_expires_at;
     const isPromoActive =
       existing.promo_price !== null &&
       (!existing.promo_expires_at || new Date(existing.promo_expires_at) > new Date());
@@ -865,15 +866,20 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
     if (isPromoActive) {
       const oldPrice = Number(existing.price);
       const oldPromo = Number(existing.promo_price);
-      if (oldPrice > 0 && oldPromo > 0 && oldPromo < oldPrice) {
-        const discountPercent = Math.round((1 - oldPromo / oldPrice) * 100);
+
+      if (parsedPrice <= oldPromo) {
+        // Nowa cena bazowa jest niższa lub równa cenie promocyjnej — zdejmujemy promocję
+        nextPromoPrice = null;
+        nextPromoExpiresAt = null;
+      } else if (oldPrice > 0 && oldPromo > 0 && oldPromo < oldPrice) {
+        const discountPercent = Math.round((1 - oldPromo / oldPrice) * 10000) / 100;
         nextPromoPrice = Number((parsedPrice * (1 - discountPercent / 100)).toFixed(2));
         if (nextPromoPrice <= 0 || nextPromoPrice >= parsedPrice) {
           nextPromoPrice = null;
+          nextPromoExpiresAt = null;
         }
       }
     }
-
 
     const updateRes = await pool.query(
         `UPDATE dishes
@@ -882,9 +888,10 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
              description = $3,
              price = $4,
              promo_price = $5,
-             tag = $6,
-             image_url = $7
-         WHERE id = $8
+             promo_expires_at = $6,
+             tag = $7,
+             image_url = $8
+         WHERE id = $9
            RETURNING id, category_id, name, description, price, promo_price, promo_expires_at, tag, is_available, image_url;`,
         [
           categoryIdNum,
@@ -892,11 +899,13 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
           cleanDesc,
           parsedPrice.toFixed(2),
           nextPromoPrice,
+          nextPromoExpiresAt,
           cleanTag,
           nextImageUrl,
           dishId,
         ],
     );
+
 
 
     if (trimmedName !== existing.name) {
@@ -1191,23 +1200,29 @@ app.patch(
               .json({ error: "Wybierz zdjęcie posiłku z komputera." });
         }
 
-          let nextPromoPrice = existing.promo_price;
-          const isPromoActive =
-            existing.promo_price !== null &&
-            (!existing.promo_expires_at || new Date(existing.promo_expires_at) > new Date());
+        let nextPromoPrice = existing.promo_price;
+        let nextPromoExpiresAt = existing.promo_expires_at;
+        const isPromoActive =
+          existing.promo_price !== null &&
+          (!existing.promo_expires_at || new Date(existing.promo_expires_at) > new Date());
 
-          if (isPromoActive) {
-            const oldPrice = Number(existing.price);
-            const oldPromo = Number(existing.promo_price);
-            if (oldPrice > 0 && oldPromo > 0 && oldPromo < oldPrice) {
-              const discountPercent = Math.round((1 - oldPromo / oldPrice) * 100);
-              nextPromoPrice = Number((parsedPrice * (1 - discountPercent / 100)).toFixed(2));
-              if (nextPromoPrice <= 0 || nextPromoPrice >= parsedPrice) {
-                nextPromoPrice = null;
-              }
+        if (isPromoActive) {
+          const oldPrice = Number(existing.price);
+          const oldPromo = Number(existing.promo_price);
+
+          if (parsedPrice <= oldPromo) {
+            // Nowa cena bazowa jest niższa lub równa cenie promocyjnej — zdejmujemy promocję
+            nextPromoPrice = null;
+            nextPromoExpiresAt = null;
+          } else if (oldPrice > 0 && oldPromo > 0 && oldPromo < oldPrice) {
+            const discountPercent = Math.round((1 - oldPromo / oldPrice) * 10000) / 100;
+            nextPromoPrice = Number((parsedPrice * (1 - discountPercent / 100)).toFixed(2));
+            if (nextPromoPrice <= 0 || nextPromoPrice >= parsedPrice) {
+              nextPromoPrice = null;
+              nextPromoExpiresAt = null;
             }
           }
-
+        }
 
         const updateRes = await pool.query(
             `UPDATE child_dishes
@@ -1216,9 +1231,10 @@ app.patch(
                  description = $3,
                  price = $4,
                  promo_price = $5,
-                 tag = $6,
-                 image_url = $7
-             WHERE id = $8
+                 promo_expires_at = $6,
+                 tag = $7,
+                 image_url = $8
+             WHERE id = $9
                RETURNING id, category_id, name, description, price, promo_price, promo_expires_at, tag, is_available, image_url;`,
             [
               categoryIdNum,
@@ -1226,11 +1242,13 @@ app.patch(
               cleanDesc,
               parsedPrice.toFixed(2),
               nextPromoPrice,
+              nextPromoExpiresAt,
               cleanTag,
               nextImageUrl,
               dishId,
             ],
         );
+
 
 
         if (trimmedName !== existing.name) {
