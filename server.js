@@ -866,13 +866,14 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
       const oldPrice = Number(existing.price);
       const oldPromo = Number(existing.promo_price);
       if (oldPrice > 0 && oldPromo > 0 && oldPromo < oldPrice) {
-        const ratio = oldPromo / oldPrice;
-        nextPromoPrice = Number((parsedPrice * ratio).toFixed(2));
+        const discountPercent = Math.round((1 - oldPromo / oldPrice) * 100);
+        nextPromoPrice = Number((parsedPrice * (1 - discountPercent / 100)).toFixed(2));
         if (nextPromoPrice <= 0 || nextPromoPrice >= parsedPrice) {
           nextPromoPrice = null;
         }
       }
     }
+
 
     const updateRes = await pool.query(
         `UPDATE dishes
@@ -1199,13 +1200,14 @@ app.patch(
             const oldPrice = Number(existing.price);
             const oldPromo = Number(existing.promo_price);
             if (oldPrice > 0 && oldPromo > 0 && oldPromo < oldPrice) {
-              const ratio = oldPromo / oldPrice;
-              nextPromoPrice = Number((parsedPrice * ratio).toFixed(2));
+              const discountPercent = Math.round((1 - oldPromo / oldPrice) * 100);
+              nextPromoPrice = Number((parsedPrice * (1 - discountPercent / 100)).toFixed(2));
               if (nextPromoPrice <= 0 || nextPromoPrice >= parsedPrice) {
                 nextPromoPrice = null;
               }
             }
           }
+
 
         const updateRes = await pool.query(
             `UPDATE child_dishes
