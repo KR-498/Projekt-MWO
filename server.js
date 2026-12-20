@@ -786,10 +786,11 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
   }
 
   try {
-    const existingRes = await pool.query(
-        "SELECT id, category_id, name, description, price, tag, is_available, image_url FROM dishes WHERE id = $1",
+        const existingRes = await pool.query(
+        "SELECT id, category_id, name, description, price, promo_price, promo_expires_at, tag, is_available, image_url FROM dishes WHERE id = $1",
         [dishId],
     );
+
     if (existingRes.rows.length === 0) {
       return res.status(404).json({ error: "Nie znaleziono takiego posiłku." });
     }
@@ -856,26 +857,46 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
       return res.status(400).json({ error: "Wybierz zdjęcie posiłku z komputera." });
     }
 
+    let nextPromoPrice = existing.promo_price;
+    const isPromoActive =
+      existing.promo_price !== null &&
+      (!existing.promo_expires_at || new Date(existing.promo_expires_at) > new Date());
+
+    if (isPromoActive) {
+      const oldPrice = Number(existing.price);
+      const oldPromo = Number(existing.promo_price);
+      if (oldPrice > 0 && oldPromo > 0 && oldPromo < oldPrice) {
+        const ratio = oldPromo / oldPrice;
+        nextPromoPrice = Number((parsedPrice * ratio).toFixed(2));
+        if (nextPromoPrice <= 0 || nextPromoPrice >= parsedPrice) {
+          nextPromoPrice = null;
+        }
+      }
+    }
+
     const updateRes = await pool.query(
         `UPDATE dishes
          SET category_id = $1,
              name = $2,
              description = $3,
              price = $4,
-             tag = $5,
-             image_url = $6
-         WHERE id = $7
-           RETURNING id, category_id, name, description, price, tag, is_available, image_url;`,
+             promo_price = $5,
+             tag = $6,
+             image_url = $7
+         WHERE id = $8
+           RETURNING id, category_id, name, description, price, promo_price, promo_expires_at, tag, is_available, image_url;`,
         [
           categoryIdNum,
           trimmedName,
           cleanDesc,
           parsedPrice.toFixed(2),
+          nextPromoPrice,
           cleanTag,
           nextImageUrl,
           dishId,
         ],
     );
+
 
     if (trimmedName !== existing.name) {
       try {
@@ -1079,9 +1100,11 @@ app.patch(
 
       try {
         const existingRes = await pool.query(
-            "SELECT id, category_id, name, description, price, tag, is_available, image_url FROM child_dishes WHERE id = $1",
+            "SELECT id, category_id, name, description, price, promo_price, promo_expires_at, tag, is_available, image_url FROM child_dishes WHERE id = $1",
             [dishId],
         );
+
+
         if (existingRes.rows.length === 0) {
           return res
               .status(404)
@@ -1167,26 +1190,46 @@ app.patch(
               .json({ error: "Wybierz zdjęcie posiłku z komputera." });
         }
 
+          let nextPromoPrice = existing.promo_price;
+          const isPromoActive =
+            existing.promo_price !== null &&
+            (!existing.promo_expires_at || new Date(existing.promo_expires_at) > new Date());
+
+          if (isPromoActive) {
+            const oldPrice = Number(existing.price);
+            const oldPromo = Number(existing.promo_price);
+            if (oldPrice > 0 && oldPromo > 0 && oldPromo < oldPrice) {
+              const ratio = oldPromo / oldPrice;
+              nextPromoPrice = Number((parsedPrice * ratio).toFixed(2));
+              if (nextPromoPrice <= 0 || nextPromoPrice >= parsedPrice) {
+                nextPromoPrice = null;
+              }
+            }
+          }
+
         const updateRes = await pool.query(
             `UPDATE child_dishes
              SET category_id = $1,
                  name = $2,
                  description = $3,
                  price = $4,
-                 tag = $5,
-                 image_url = $6
-             WHERE id = $7
-               RETURNING id, category_id, name, description, price, tag, is_available, image_url;`,
+                 promo_price = $5,
+                 tag = $6,
+                 image_url = $7
+             WHERE id = $8
+               RETURNING id, category_id, name, description, price, promo_price, promo_expires_at, tag, is_available, image_url;`,
             [
               categoryIdNum,
               trimmedName,
               cleanDesc,
               parsedPrice.toFixed(2),
+              nextPromoPrice,
               cleanTag,
               nextImageUrl,
               dishId,
             ],
         );
+
 
         if (trimmedName !== existing.name) {
           try {
