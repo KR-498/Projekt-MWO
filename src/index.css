@@ -32,6 +32,8 @@
   --error-bg: #fdecea;
   --success-text: #1e5e2f;
   --success-bg: #eaf6ed;
+  --warning-text: #8a5a00;
+  --warning-bg: #fff4d9;
   --serif: "Playfair Display", Georgia, serif;
   --sans: "Twemoji Country Flags", "DM Sans", system-ui, sans-serif;
 }
@@ -61,6 +63,8 @@
   --error-bg: rgba(179, 38, 30, 0.24);
   --success-text: #8cd49e;
   --success-bg: rgba(46, 125, 50, 0.24);
+  --warning-text: #f0c97a;
+  --warning-bg: rgba(212, 158, 70, 0.22);
 }
 
 /* --- PŁYNNE PRZEJŚCIE CAŁEJ STRONY PRZY ZMIANIE MOTYWU --- */
@@ -231,8 +235,8 @@ h2 {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  flex-wrap: wrap;
-  row-gap: 0.5rem;
+  flex-wrap: nowrap;
+  gap: 1rem;
   position: relative;
   z-index: 5;
   width: fit-content;
@@ -245,8 +249,8 @@ h2 {
 .nav-links {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: clamp(10px, 1.8vw, 26px);
+  flex-wrap: nowrap;
+  gap: 0.35rem;
 }
 
 .nav-links a {
@@ -260,7 +264,7 @@ h2 {
   align-items: center;
   transition: all 180ms ease;
   border: 1px solid transparent;
-  padding: 11px 16px;
+  padding: 11px 0.75rem;
 }
 .nav-links a:hover { color: #e8c7a7; }
 .nav-links a.nav-reserve { border: 1px solid rgba(255, 255, 255, 0.7); }
@@ -271,7 +275,10 @@ h2 {
   min-height: 104px;
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: space-between;
+  width: 100%;
+  flex-wrap: wrap;
+  gap: 1rem;
   position: relative;
   z-index: 5;
 }
@@ -307,9 +314,10 @@ h2 {
 .brand small { font-size: 9px; margin-top: 5px; opacity: 0.75; }
 
 .brand-logo {
-  width: 350px;
-  height: 280px;
-  max-width: none;
+  width: min(350px, 100%);
+  height: auto;
+  aspect-ratio: 350 / 280;
+  max-width: 100%;
   margin-top: 12px;
   object-fit: cover;
   transform: none;
@@ -741,6 +749,13 @@ h2 {
   .tabs { gap: 1.3rem; }
 }
 
+@media (max-width: 520px) {
+  .field-row,
+  .find__info {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *:not(.theme-toggle):not(.theme-toggle *) { animation: none !important; transition: none !important; }
   html { scroll-behavior: auto; }
@@ -1007,7 +1022,7 @@ h2 {
   display: flex;
   justify-content: center;
   align-items: center;
-  z-index: 1000;
+  z-index: 1500;
   backdrop-filter: blur(4px);
 }
 
@@ -1073,9 +1088,16 @@ h2 {
   transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
-.quantity-selector button:hover {
+.quantity-selector button:hover:not(:disabled) {
   background-color: var(--line);
   border-color: var(--muted);
+}
+
+.quantity-selector button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  background: var(--sand);
+  border-color: var(--line);
 }
 
 .quantity-selector span {
@@ -1105,6 +1127,12 @@ h2 {
   border-color: var(--burgundy);
 }
 
+.menu-modal-content textarea:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  background: var(--sand);
+}
+
 .menu-modal-submit-btn {
   width: 100%;
   padding: 1rem;
@@ -1119,13 +1147,30 @@ h2 {
   margin-top: 1rem;
 }
 
-.menu-modal-submit-btn:hover {
+.menu-modal-submit-btn:hover:not(:disabled) {
   background: var(--burgundy);
   color: #ffffff;
 }
 
-.menu-modal-submit-btn:active {
+.menu-modal-submit-btn:active:not(:disabled) {
   transform: scale(0.98);
+}
+
+.menu-modal-submit-btn:disabled,
+.menu-modal-submit-btn.is-disabled {
+  background: var(--muted);
+  color: var(--cream);
+  opacity: 0.58;
+  cursor: not-allowed;
+  transform: none;
+}
+
+[data-theme="dark"] .menu-modal-submit-btn:disabled,
+[data-theme="dark"] .menu-modal-submit-btn.is-disabled {
+  background: #332a24;
+  color: rgba(245, 237, 227, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(245, 237, 227, 0.16);
+  opacity: 0.72;
 }
 
 /* ==========================================================================
@@ -1187,7 +1232,7 @@ h2 {
 }
 
 .cart-sidebar__header {
-  padding: 4.25rem 1.5rem 1.25rem;
+  padding: 1.5rem 1.5rem 1.25rem;
   border-bottom: 1px solid var(--line);
   display: flex;
   justify-content: space-between;
@@ -1286,7 +1331,7 @@ h2 {
   transition: background 0.2s, color 0.2s;
 }
 
-.cart-sidebar__submit-btn:hover {
+.cart-sidebar__submit-btn:hover:not(:disabled) {
   background: var(--burgundy);
   color: #ffffff;
 }
@@ -1298,6 +1343,13 @@ h2 {
   opacity: 0.55;
   transform: none;
   box-shadow: none;
+}
+
+[data-theme="dark"] .cart-sidebar__submit-btn:disabled {
+  background: #332a24;
+  color: rgba(245, 237, 227, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(245, 237, 227, 0.16);
+  opacity: 0.72;
 }
 
 /* ==========================================================================
@@ -1500,12 +1552,13 @@ h2 {
 }
 
 /* ==========================================================================
-   NAWIGACJA: LOGOWANIE I PANEL UŻYTKOWNIKA
+   NAWIGACJA: LOGOWANIE, PANEL UŻYTKOWNIKA I MOJE ZAMÓWIENIA
    ========================================================================== */
 .nav-user {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  flex-wrap: nowrap;
+  gap: 0.5rem;
   font-size: 0.85rem;
   flex-shrink: 0;
   white-space: nowrap;
@@ -1520,9 +1573,17 @@ body.subpage .nav-user {
   font-weight: 500;
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.25rem;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.nav-user__greeting strong {
+  display: inline-block;
+  max-width: 95px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
 }
 
 .nav-user__badge {
@@ -1546,7 +1607,7 @@ body.subpage .nav-user {
   background: transparent;
   border: 1px solid rgba(255, 255, 255, 0.45);
   color: #ffffff;
-  padding: 0.42rem 0.85rem;
+  padding: 0.35rem 0.65rem;
   border-radius: 4px;
   cursor: pointer;
   font-family: var(--sans);
@@ -1580,7 +1641,7 @@ body.subpage .nav-user__logout:hover {
   background: rgba(255, 255, 255, 0.14);
   color: #ffffff;
   border: 1px solid rgba(255, 255, 255, 0.55);
-  padding: 0.45rem 0.95rem;
+  padding: 0.35rem 0.65rem;
   border-radius: 4px;
   cursor: pointer;
   font-family: var(--sans);
@@ -1614,6 +1675,67 @@ body.subpage .nav-login-btn:hover {
 
 .nav-login-btn:active {
   transform: scale(0.97);
+}
+
+.nav-orders-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  padding: 0.35rem 0.65rem;
+  border-radius: 4px;
+  cursor: pointer;
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.2s ease;
+}
+
+.nav-orders-btn:hover {
+  background: #ffffff;
+  color: #24201c;
+  border-color: #ffffff;
+}
+
+body.subpage .nav-orders-btn {
+  background: var(--burgundy);
+  color: #ffffff;
+  border: 1px solid var(--burgundy);
+}
+
+body.subpage .nav-orders-btn:hover {
+  background: var(--wine-dark);
+  border-color: var(--wine-dark);
+  color: #ffffff;
+}
+
+.nav-orders-btn:active {
+  transform: scale(0.97);
+}
+
+@media (max-width: 960px) {
+  #hednav {
+    padding-top: 3.25rem;
+  }
+
+  .nav {
+    flex-wrap: wrap;
+    row-gap: 0.5rem;
+  }
+
+  .nav-links {
+    flex-wrap: wrap;
+  }
+
+  .nav-user {
+    flex-wrap: wrap;
+  }
 }
 
 /* ==========================================================================
@@ -1806,7 +1928,7 @@ body.subpage .nav-admin-settings-btn:hover {
 .admin-settings-modal__success {
   color: var(--success-text);
   background: var(--success-bg);
-  border-left: 3px solid #2e7d32;
+  border-left: 3px solid var(--olive);
   padding: 0.75rem;
   border-radius: 0 4px 4px 0;
   font-size: 0.82rem;
@@ -1854,6 +1976,11 @@ body.subpage .nav-admin-settings-btn:hover {
   background: var(--wine-dark);
 }
 
+.admin-settings-modal__save:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 @media (max-width: 520px) {
   .admin-settings-modal {
     padding: 1.35rem;
@@ -1896,6 +2023,18 @@ body.subpage .nav-admin-settings-btn:hover {
   border-radius: 4px;
 }
 
+@media (max-width: 560px) {
+  .dishes li.dish-card {
+    grid-template-columns: 72px 1fr;
+    gap: 1rem;
+  }
+
+  .dish-card__img {
+    width: 72px;
+    height: 72px;
+  }
+}
+
 .dish__meta {
   display: flex;
   align-items: center;
@@ -1912,6 +2051,75 @@ body.subpage .nav-admin-settings-btn:hover {
 .dish__rating-badge.has-reviews {
   color: #d49e46;
   font-weight: 600;
+}
+
+.dish__availability-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.58rem;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1.2;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.dish__availability-badge--sold_out {
+  background: var(--error-bg);
+  color: var(--error-text);
+  border-color: rgba(179, 38, 30, 0.35);
+}
+
+.dish__availability-badge--out_of_stock {
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  border-color: rgba(138, 90, 0, 0.32);
+}
+
+[data-theme="dark"] .dish__availability-badge--sold_out {
+  border-color: rgba(245, 152, 144, 0.4);
+}
+
+[data-theme="dark"] .dish__availability-badge--out_of_stock {
+  border-color: rgba(240, 201, 122, 0.4);
+}
+
+.dishes li.dish-card--unavailable {
+  opacity: 0.72;
+}
+
+.dishes li.dish-card--unavailable .dish-card__img {
+  filter: grayscale(0.75);
+  opacity: 0.75;
+}
+
+.dishes li.dish-card--unavailable h3,
+.dishes li.dish-card--unavailable .price {
+  color: var(--muted);
+}
+
+.dishes li.dish-card--unavailable:hover {
+  transform: translateX(4px);
+}
+
+.menu-modal__availability-notice {
+  margin: 0.9rem 0 1.15rem;
+  padding: 0.75rem 0.95rem;
+  border-radius: 0 6px 6px 0;
+  border-left: 3px solid var(--error-text);
+  background: var(--error-bg);
+  color: var(--error-text);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+.menu-modal__availability-notice--out_of_stock {
+  border-left-color: var(--warning-text);
+  background: var(--warning-bg);
+  color: var(--warning-text);
 }
 
 .menu-modal-content--wide {
@@ -2574,7 +2782,7 @@ body.subpage .lang-switch .lang-switch__option.is-active {
 }
 
 /* ==========================================================================
-    RANKING POTRAW
+   RANKING POTRAW
    ========================================================================== */
 .ranking__controls {
   display: flex;
@@ -2744,12 +2952,29 @@ body.subpage .lang-switch .lang-switch__option.is-active {
   transition: background-color 0.2s ease, transform 0.15s ease;
 }
 
-.ranking-item__btn:hover {
+.ranking-item__btn:hover:not(:disabled) {
   background: var(--wine-dark);
 }
 
-[data-theme="dark"] .ranking-item__btn:hover {
+[data-theme="dark"] .ranking-item__btn:hover:not(:disabled) {
   background: #a83244;
+}
+
+.ranking-item__btn:disabled,
+.ranking-item__btn.is-disabled {
+  background: var(--muted);
+  color: var(--cream);
+  opacity: 0.58;
+  cursor: not-allowed;
+  transform: none;
+}
+
+[data-theme="dark"] .ranking-item__btn:disabled,
+[data-theme="dark"] .ranking-item__btn.is-disabled {
+  background: #332a24;
+  color: rgba(245, 237, 227, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(245, 237, 227, 0.16);
+  opacity: 0.72;
 }
 
 @media (max-width: 700px) {
@@ -2764,7 +2989,6 @@ body.subpage .lang-switch .lang-switch__option.is-active {
     align-items: center;
   }
 }
-
 
 /* ==========================================================================
    ROZWIJANY WYBÓR PREFIKSU TELEFONU Z FLAGAMI SVG (CHROME + FIREFOX)
@@ -2906,7 +3130,6 @@ body.subpage .lang-switch .lang-switch__option.is-active {
   font-weight: 600;
 }
 
-
 /* ==========================================================================
    PANEL ADMINA – ZAKŁADKA ZARZĄDZANIA POSIŁKAMI (DODAWANIE, CENY, USUWANIE)
    ========================================================================== */
@@ -2952,6 +3175,11 @@ body.subpage .lang-switch .lang-switch__option.is-active {
   background: var(--wine-dark);
 }
 
+.admin-dishes__add-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .admin-dishes__list {
   display: flex;
   flex-direction: column;
@@ -2977,6 +3205,45 @@ body.subpage .lang-switch .lang-switch__option.is-active {
   justify-content: space-between;
   gap: 0.75rem;
   padding: 0.65rem 0.85rem;
+}
+
+.admin-dish-row__status-select {
+  padding: 0.38rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+}
+
+.admin-dish-row__status-select:focus {
+  outline: none;
+  border-color: var(--burgundy);
+}
+
+.admin-dish-row__status-select.is-sold_out {
+  background: var(--error-bg);
+  border-color: rgba(179, 38, 30, 0.45);
+  color: var(--error-text);
+}
+
+.admin-dish-row__status-select.is-out_of_stock {
+  background: var(--warning-bg);
+  border-color: rgba(138, 90, 0, 0.42);
+  color: var(--warning-text);
+}
+
+[data-theme="dark"] .admin-dish-row__status-select.is-out_of_stock {
+  border-color: rgba(240, 201, 122, 0.45);
+}
+
+.admin-dish-card.is-unavailable .admin-dish-row__thumb {
+  filter: grayscale(0.7);
+  opacity: 0.75;
 }
 
 .admin-dish-row__lead {
@@ -3156,9 +3423,9 @@ body.subpage .lang-switch .lang-switch__option.is-active {
   .admin-dish-row__controls {
     width: 100%;
     justify-content: flex-end;
+    flex-wrap: wrap;
   }
 }
-
 
 /* Upload zdjęcia posiłku z komputera w panelu admina */
 .admin-dishes__upload {
@@ -3251,44 +3518,6 @@ body.subpage .lang-switch .lang-switch__option.is-active {
   border-color: var(--error-text);
   color: var(--error-text);
 }
-/* Przycisk "Moje zamówienia" w nawigacji (burgundowy, jak aktywna zakładka) */
-/* Strona główna (ciemne tło): półprzezroczysty styl jak przycisk "Zaloguj" */
-.nav-orders-btn {
-  background: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.55);
-  padding: 0.35rem 0.8rem;
-  border-radius: 4px;
-  cursor: pointer;
-  font-family: var(--sans);
-  font-size: 0.75rem;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  transition: all 0.2s ease;
-}
-
-.nav-orders-btn:hover {
-  background: #ffffff;
-  color: #24201c;
-  border-color: #ffffff;
-}
-
-/* Podstrony (jasne/ciemne tło): wyraźny burgundowy kolor */
-body.subpage .nav-orders-btn {
-  background: var(--burgundy);
-  color: #ffffff;
-  border: 1px solid var(--burgundy);
-}
-
-body.subpage .nav-orders-btn:hover {
-  background: var(--wine-dark);
-  border-color: var(--wine-dark);
-  color: #ffffff;
-}
-
-.nav-orders-btn:active {
-  transform: scale(0.97);
-}
 
 /* ==========================================================================
    PRZEŁĄCZNIK MENU ZWYKŁE / MENU DZIECIĘCE (W STYLU PL / ENG)
@@ -3318,10 +3547,10 @@ body.subpage .nav-orders-btn:hover {
   user-select: none;
   box-shadow: 0 4px 16px rgba(36, 32, 28, 0.1);
   transition:
-    background-color 0.3s ease,
-    border-color 0.3s ease,
-    box-shadow 0.3s ease,
-    transform 0.15s ease;
+          background-color 0.3s ease,
+          border-color 0.3s ease,
+          box-shadow 0.3s ease,
+          transform 0.15s ease;
 }
 
 [data-theme="dark"] .menu-mode-switch {
@@ -3348,8 +3577,8 @@ body.subpage .nav-orders-btn:hover {
   box-shadow: 0 2px 8px rgba(110, 30, 43, 0.45);
   transform: translateX(0);
   transition:
-    transform 0.36s cubic-bezier(0.34, 1.56, 0.64, 1),
-    background-color 0.25s ease;
+          transform 0.36s cubic-bezier(0.34, 1.56, 0.64, 1),
+          background-color 0.25s ease;
   pointer-events: none;
 }
 
@@ -3443,71 +3672,10 @@ body.subpage .nav-orders-btn:hover {
 .password-toggle-btn:active {
   transform: translateY(-50%) scale(0.92);
 }
-/* ==========================================================================
-   NAPRAWA UKŁADU NAWIGACJI (ZAPOBIEGANIE SPADANIU KOSZYKA DO 2. LINII)
-   ========================================================================== */
-#hednav .nav {
-  display: flex;
-  align-items: center;
-  flex-wrap: nowrap !important;
-  gap: 1rem !important;
-}
 
-#hednav .nav-links {
-  display: flex;
-  align-items: center;
-  flex-wrap: nowrap;
-  gap: 0.35rem;
-}
-
-#hednav .nav-links a {
-  white-space: nowrap;
-  padding-left: 0.75rem;
-  padding-right: 0.75rem;
-}
-
-.nav-user {
-  display: flex;
-  align-items: center;
-  flex-wrap: nowrap;
-  gap: 0.5rem;
-  white-space: nowrap;
-}
-
-/* Przycinanie bardzo długich imion wielokropkiem (np. "Maksymilian..." -> "Maksymi...") */
-.nav-user__greeting {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  white-space: nowrap;
-}
-
-.nav-user__greeting strong {
-  display: inline-block;
-  max-width: 95px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  vertical-align: bottom;
-}
-
-.nav-orders-btn,
-.nav-user__logout,
-.nav-login-btn {
-  white-space: nowrap;
-  padding: 0.35rem 0.65rem;
-}
 /* ==========================================================================
    LICZNIK DO ZAMKNIĘCIA RESTAURACJI W PRAWYM GÓRNYM ROGU NAGŁÓWKA
    ========================================================================== */
-#hednav .site-brand {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  flex-wrap: wrap;
-  gap: 1rem;
-}
-
 .opening-status-bar {
   display: flex;
   align-items: center;
@@ -3543,7 +3711,6 @@ body.subpage .opening-status-pill {
   flex-shrink: 0;
 }
 
-
 .opening-status-pill.is-open .opening-status-pill__dot {
   background: #4caf50;
   box-shadow: 0 0 6px rgba(76, 175, 80, 0.8);
@@ -3556,6 +3723,7 @@ body.subpage .opening-status-pill {
 .opening-status-pill.is-closed .opening-status-pill__dot {
   background: #d9534f;
 }
+
 /* ==========================================================================
    LISTA WYBORU POTRAW DO ZNIŻKI W PANELU ADMINA
    ========================================================================== */
@@ -3618,12 +3786,13 @@ body.subpage .opening-status-pill {
   font-size: 0.82rem;
   white-space: nowrap;
 }
+
 .admin-discount-group-header {
   font-size: 0.72rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--burgundy);
+  color: var(--burgundy-text);
   background: var(--sand);
   padding: 0.35rem 0.6rem;
   border-radius: 4px;
@@ -3636,7 +3805,6 @@ body.subpage .opening-status-pill {
 .admin-discount-group-header:first-child {
   margin-top: 0;
 }
-
 
 /* ==========================================================================
    GRAFICZNA CAPTCHA PRZY REJESTRACJI UŻYTKOWNIKA

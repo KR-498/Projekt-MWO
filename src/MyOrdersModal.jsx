@@ -1,16 +1,70 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from './AuthContext';
+import { useCart } from './CartContext';
 import { translateDishName, translatePrepTimeLabel } from './i18n';
+
+const API_URL = 'http://localhost:4000';
+
+function parsePrice(val) {
+    const parsed = Number.parseFloat(String(val ?? 0).replace(',', '.'));
+    return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function getCurrentDishPrice(dish) {
+    return parsePrice(dish?.promo_price ?? dish?.discount_price ?? dish?.price);
+}
+
+function hasActivePromo(dish) {
+    if (!dish) return false;
+    const basePrice = parsePrice(dish.price);
+    const promoRaw = dish.promo_price ?? dish.discount_price;
+    if (promoRaw === null || promoRaw === undefined) return false;
+    const promoPrice = parsePrice(promoRaw);
+    if (promoPrice <= 0 || promoPrice >= basePrice) return false;
+    if (dish.promo_expires_at && new Date(dish.promo_expires_at) <= new Date()) {
+        return false;
+    }
+    return true;
+}
+
+function getDiscountPercent(dish) {
+    if (!hasActivePromo(dish)) return 0;
+    const basePrice = parsePrice(dish.price);
+    const promoPrice = parsePrice(dish.promo_price ?? dish.discount_price);
+    return Math.round((1 - promoPrice / basePrice) * 100);
+}
+
+function getDishUnavailabilityReason(dish, t) {
+    if (!dish) {
+        return t('orders.reasonRemoved', { defaultValue: 'Brak w menu' });
+    }
+    const status = String(dish.availability_status || 'available').toLowerCase();
+    if (status === 'sold_out') {
+        return t('orders.reasonSoldOut', { defaultValue: 'Wyprzedane' });
+    }
+    if (status === 'out_of_stock') {
+        return t('orders.reasonOutOfStock', { defaultValue: 'Brak w magazynie' });
+    }
+    if (dish.is_available === false) {
+        return t('orders.reasonUnavailable', { defaultValue: 'Niedostępne' });
+    }
+    return null;
+}
 
 export default function MyOrdersModal({ isOpen, onClose }) {
     const { t } = useTranslation();
     const { token } = useAuth();
+    const { addToCart, setIsCartOpen } = useCart();
     const [orders, setOrders] = useState([]);
+    const [menuData, setMenuData] = useState({ regular: [], child: [] });
+    const [menuLoaded, setMenuLoaded] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
     const [actionMsg, setActionMsg] = useState(null);
+    const [warningMsg, setWarningMsg] = useState(null);
     const [cancellingId, setCancellingId] = useState(null);
+    const [reorderingId, setReorderingId] = useState(null);
     const [activeTab, setActiveTab] = useState('upcoming'); // 'upcoming' | 'past'
     const [isDark, setIsDark] = useState(() =>
         typeof document !== 'undefined' &&
@@ -28,16 +82,47 @@ export default function MyOrdersModal({ isOpen, onClose }) {
         return () => observer.disconnect();
     }, []);
 
+    const fetchMenuData = useCallback(async () => {
+        try {
+            const [regularRes, childRes] = await Promise.all([
+                fetch(`${API_URL}/api/dishes`),
+                fetch(`${API_URL}/api/child-dishes`),
+            ]);
+
+            const regularData = regularRes.ok ? await regularRes.json() : [];
+            const childData = childRes.ok ? await childRes.json() : [];
+
+            const regularDishes = (Array.isArray(regularData) ? regularData : []).map((d) => ({
+                ...d,
+                is_kids_dish: false,
+            }));
+            const childDishes = (Array.isArray(childData) ? childData : []).map((d) => ({
+                ...d,
+                is_kids_dish: true,
+            }));
+
+            const loaded = { regular: regularDishes, child: childDishes };
+            setMenuData(loaded);
+            setMenuLoaded(true);
+            return loaded;
+        } catch {
+            return { regular: [], child: [] };
+        }
+    }, []);
+
     const fetchMyOrders = useCallback(async () => {
         if (!token) return;
         setLoading(true);
         setError(null);
         try {
-            const res = await fetch('http://localhost:4000/api/orders/my', {
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                },
-            });
+            const [res] = await Promise.all([
+                fetch(`${API_URL}/api/orders/my`, {
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                    },
+                }),
+                fetchMenuData(),
+            ]);
             const data = await res.json();
             if (!res.ok) {
                 throw new Error(data.error || t('orders.fetchError'));
@@ -48,18 +133,114 @@ export default function MyOrdersModal({ isOpen, onClose }) {
         } finally {
             setLoading(false);
         }
-    }, [token, t]);
+    }, [token, t, fetchMenuData]);
 
     useEffect(() => {
         if (isOpen) {
             setActionMsg(null);
+            setWarningMsg(null);
             fetchMyOrders();
         }
     }, [isOpen, fetchMyOrders]);
 
+    // Odświeżenie dostępności i promocji, gdy admin zmieni coś w tle
+    useEffect(() => {
+        if (!isOpen) return;
+        const onDishesUpdated = () => {
+            fetchMenuData();
+        };
+        window.addEventListener('dishes-updated', onDishesUpdated);
+        return () => window.removeEventListener('dishes-updated', onDishesUpdated);
+    }, [isOpen, fetchMenuData]);
+
     if (!isOpen) return null;
 
     const currencyLabel = t('common.currency');
+
+    const normalizeName = (name) => String(name || '').trim().toLowerCase();
+
+    const findCurrentDish = (item, sourceMenu = menuData) => {
+        const regularDishes = sourceMenu.regular || [];
+        const childDishes = sourceMenu.child || [];
+        const allDishes = [...regularDishes, ...childDishes];
+
+        if (item.dish_id !== null && item.dish_id !== undefined) {
+            return regularDishes.find((d) => Number(d.id) === Number(item.dish_id)) || null;
+        }
+        const targetName = normalizeName(item.dish_name);
+        return (
+            childDishes.find((d) => normalizeName(d.name) === targetName) ||
+            allDishes.find((d) => normalizeName(d.name) === targetName) ||
+            null
+        );
+    };
+
+    const getOrderReorderState = (order, sourceMenu = menuData) => {
+        const items = Array.isArray(order.items) ? order.items : [];
+        if (items.length === 0) {
+            return {
+                canReorder: false,
+                allUnavailable: true,
+                unavailableItems: [],
+                summaryReason: t('orders.reorderEmpty', {
+                    defaultValue: 'Brak pozycji do ponownego zamówienia.',
+                }),
+            };
+        }
+
+        if (!menuLoaded && sourceMenu === menuData) {
+            return {
+                canReorder: true,
+                allUnavailable: false,
+                unavailableItems: [],
+                summaryReason: null,
+            };
+        }
+
+        const unavailableItems = items
+            .map((item) => {
+                const matchedDish = findCurrentDish(item, sourceMenu);
+                const reason = getDishUnavailabilityReason(matchedDish, t);
+                if (!reason) return null;
+                return {
+                    name: translateDishName(item.dish_name),
+                    reason,
+                };
+            })
+            .filter(Boolean);
+
+        const allUnavailable = unavailableItems.length === items.length;
+        const canReorder = !allUnavailable;
+
+        let summaryReason = null;
+        if (allUnavailable) {
+            const uniqueReasons = Array.from(new Set(unavailableItems.map((u) => u.reason)));
+            if (uniqueReasons.length === 1) {
+                summaryReason = t('orders.reorderBlockedSingleReason', {
+                    reason: uniqueReasons[0],
+                    defaultValue: `Niedostępne: ${uniqueReasons[0].toLowerCase()}.`,
+                });
+            } else {
+                summaryReason = unavailableItems
+                    .map((u) => `${u.name} (${u.reason.toLowerCase()})`)
+                    .join(', ');
+            }
+        } else if (unavailableItems.length > 0) {
+            summaryReason = t('orders.reorderPartialWarning', {
+                items: unavailableItems.map((u) => `${u.name} — ${u.reason.toLowerCase()}`).join(', '),
+                defaultValue: `Pominięte przy ponowieniu: ${unavailableItems
+                    .map((u) => `${u.name} (${u.reason.toLowerCase()})`)
+                    .join(', ')}.`,
+            });
+        }
+
+        return {
+            canReorder,
+            allUnavailable,
+            unavailableItems,
+            summaryReason,
+        };
+    };
 
     const handleCancelOrder = async (order) => {
         const confirmed = window.confirm(
@@ -74,9 +255,10 @@ export default function MyOrdersModal({ isOpen, onClose }) {
         setCancellingId(order.id);
         setError(null);
         setActionMsg(null);
+        setWarningMsg(null);
 
         try {
-            const res = await fetch(`http://localhost:4000/api/orders/${order.id}/cancel`, {
+            const res = await fetch(`${API_URL}/api/orders/${order.id}/cancel`, {
                 method: 'PATCH',
                 headers: {
                     Authorization: `Bearer ${token}`,
@@ -92,6 +274,96 @@ export default function MyOrdersModal({ isOpen, onClose }) {
             setError(err.message);
         } finally {
             setCancellingId(null);
+        }
+    };
+
+    const handleReorder = async (order) => {
+        if (!Array.isArray(order.items) || order.items.length === 0) return;
+
+        setReorderingId(order.id);
+        setError(null);
+        setActionMsg(null);
+        setWarningMsg(null);
+
+        try {
+            const freshMenu = await fetchMenuData();
+            const reorderState = getOrderReorderState(order, freshMenu);
+
+            if (!reorderState.canReorder) {
+                setWarningMsg(
+                    t('orders.reorderAllUnavailable', {
+                        id: order.id,
+                        reason: reorderState.summaryReason || '',
+                        defaultValue: `Nie można ponowić zamówienia #${order.id} — ${
+                            reorderState.summaryReason || 'wszystkie pozycje są obecnie niedostępne.'
+                        }`,
+                    })
+                );
+                return;
+            }
+
+            let addedCount = 0;
+            const skippedDetails = [];
+
+            for (const item of order.items) {
+                const qty = Math.max(1, Number(item.quantity) || 1);
+                const notes = item.special_notes || '';
+                const matchedDish = findCurrentDish(item, freshMenu);
+                const reason = getDishUnavailabilityReason(matchedDish, t);
+
+                if (reason) {
+                    skippedDetails.push(`${translateDishName(item.dish_name)} (${reason.toLowerCase()})`);
+                    continue;
+                }
+
+                const unitPrice = getCurrentDishPrice(matchedDish);
+
+                addToCart({
+                    dish_id: Number(matchedDish.id),
+                    name: matchedDish.name,
+                    price: unitPrice,
+                    quantity: qty,
+                    total_price: Number((unitPrice * qty).toFixed(2)),
+                    special_notes: notes,
+                    is_kids_dish: Boolean(matchedDish.is_kids_dish),
+                    image: matchedDish.image ?? matchedDish.image_url ?? undefined,
+                });
+
+                addedCount += qty;
+            }
+
+            if (addedCount > 0) {
+                setActionMsg(
+                    t('orders.reorderSuccess', {
+                        id: order.id,
+                        count: addedCount,
+                        defaultValue: `Dodano do koszyka (${addedCount} szt.) z zamówienia #${order.id}.`,
+                    })
+                );
+            }
+
+            if (skippedDetails.length > 0) {
+                setWarningMsg(
+                    t('orders.reorderSkipped', {
+                        items: skippedDetails.join(', '),
+                        defaultValue: `Niedostępne pozycje zostały pominięte: ${skippedDetails.join(', ')}.`,
+                    })
+                );
+            }
+
+            if (addedCount > 0 && skippedDetails.length === 0) {
+                setIsCartOpen(true);
+            } else if (addedCount === 0 && skippedDetails.length === 0) {
+                setError(
+                    t('orders.reorderEmpty', {
+                        defaultValue: 'Nie udało się dodać żadnej pozycji z tego zamówienia.',
+                    })
+                );
+            }
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setReorderingId(null);
         }
     };
 
@@ -152,6 +424,50 @@ export default function MyOrdersModal({ isOpen, onClose }) {
         fontSize: '0.78rem',
         fontWeight: 600,
         cursor: 'pointer',
+    };
+
+    const getReorderButtonStyle = (disabled) => ({
+        background: disabled ? (isDark ? '#332a24' : '#e5dfd7') : 'var(--burgundy)',
+        color: disabled ? 'var(--muted)' : '#ffffff',
+        border: disabled ? '1px solid var(--line)' : '1px solid var(--burgundy)',
+        padding: '0.4rem 0.85rem',
+        lineHeight: 1.2,
+        borderRadius: '4px',
+        fontSize: '0.78rem',
+        fontWeight: 600,
+        cursor: disabled ? 'not-allowed' : 'pointer',
+        opacity: reorderingId !== null ? 0.7 : 1,
+    });
+
+    const promoBadgeStyle = {
+        display: 'inline-flex',
+        alignItems: 'center',
+        padding: '0.12rem 0.45rem',
+        borderRadius: '999px',
+        fontSize: '0.68rem',
+        fontWeight: 700,
+        letterSpacing: '0.03em',
+        background: isDark ? 'rgba(179, 38, 30, 0.28)' : '#fdecea',
+        color: isDark ? '#ff9e96' : '#b3261e',
+        border: isDark ? '1px solid rgba(255, 158, 150, 0.38)' : '1px solid rgba(179, 38, 30, 0.25)',
+        marginLeft: '0.45rem',
+        verticalAlign: 'middle',
+        whiteSpace: 'nowrap',
+    };
+
+    const unavailableBadgeStyle = {
+        display: 'inline-flex',
+        alignItems: 'center',
+        padding: '0.12rem 0.45rem',
+        borderRadius: '999px',
+        fontSize: '0.68rem',
+        fontWeight: 600,
+        background: isDark ? 'rgba(179, 38, 30, 0.22)' : '#fdecea',
+        color: isDark ? '#ff8a80' : '#b3261e',
+        border: isDark ? '1px solid rgba(255, 138, 128, 0.35)' : '1px solid #f5c2c0',
+        marginLeft: '0.45rem',
+        verticalAlign: 'middle',
+        whiteSpace: 'nowrap',
     };
 
     return (
@@ -222,9 +538,25 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                 {actionMsg && (
                     <div
                         className="delivery-info-banner"
-                        style={{ borderLeftColor: '#2e7d32', background: '#edf7ed', color: '#1e4620' }}
+                        style={{
+                            borderLeftColor: 'var(--olive)',
+                            background: 'var(--success-bg)',
+                            color: 'var(--success-text)',
+                        }}
                     >
                         {actionMsg}
+                    </div>
+                )}
+                {warningMsg && (
+                    <div
+                        className="delivery-info-banner"
+                        style={{
+                            borderLeftColor: 'var(--warning-text)',
+                            background: 'var(--warning-bg)',
+                            color: 'var(--warning-text)',
+                        }}
+                    >
+                        {warningMsg}
                     </div>
                 )}
 
@@ -242,6 +574,9 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                         {displayedOrders.map((order) => {
                             const statusBadge = getStatusLabel(order.status);
+                            const reorderState = getOrderReorderState(order);
+                            const isReorderDisabled = reorderingId === order.id || !reorderState.canReorder;
+
                             return (
                                 <div
                                     key={order.id}
@@ -314,36 +649,105 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                                     </div>
 
                                     <ul style={{ listStyle: 'none', padding: '0.75rem 0', margin: 0, fontSize: '0.88rem' }}>
-                                        {order.items.map((item) => (
-                                            <li
-                                                key={item.id}
-                                                style={{
-                                                    display: 'flex',
-                                                    justifyContent: 'space-between',
-                                                    padding: '0.2rem 0',
-                                                    color: 'var(--ink)',
-                                                }}
-                                            >
-                                                <span>
-                                                    {translateDishName(item.dish_name)} <strong>× {item.quantity}</strong>
-                                                    {item.special_notes && (
-                                                        <em style={{ color: 'var(--muted)', marginLeft: '0.4rem' }}>
-                                                            ({item.special_notes})
-                                                        </em>
-                                                    )}
-                                                </span>
-                                                <span style={{ color: 'var(--ink)' }}>
-                                                    {(Number(item.price) * Number(item.quantity)).toFixed(2)} {currencyLabel}
-                                                </span>
-                                            </li>
-                                        ))}
+                                        {order.items.map((item) => {
+                                            const currentDish = findCurrentDish(item);
+                                            const unavailableReason = menuLoaded
+                                                ? getDishUnavailabilityReason(currentDish, t)
+                                                : null;
+                                            const isPromoNow = !unavailableReason && hasActivePromo(currentDish);
+                                            const discountPercent = getDiscountPercent(currentDish);
+                                            const qty = Number(item.quantity) || 1;
+                                            const paidLineTotal = parsePrice(item.price) * qty;
+                                            const currentUnitPromo = isPromoNow
+                                                ? getCurrentDishPrice(currentDish)
+                                                : 0;
+                                            const currentLineRegular = isPromoNow
+                                                ? parsePrice(currentDish.price) * qty
+                                                : 0;
+                                            const currentLinePromo = isPromoNow
+                                                ? currentUnitPromo * qty
+                                                : 0;
+
+                                            return (
+                                                <li
+                                                    key={item.id}
+                                                    style={{
+                                                        display: 'flex',
+                                                        justifyContent: 'space-between',
+                                                        alignItems: 'flex-start',
+                                                        gap: '0.75rem',
+                                                        padding: '0.35rem 0',
+                                                        color: unavailableReason ? 'var(--muted)' : 'var(--ink)',
+                                                    }}
+                                                >
+                                                    <div>
+                                                        <span>
+                                                            {translateDishName(item.dish_name)}{' '}
+                                                            <strong>× {item.quantity}</strong>
+                                                            {item.special_notes && (
+                                                                <em style={{ color: 'var(--muted)', marginLeft: '0.4rem' }}>
+                                                                    ({item.special_notes})
+                                                                </em>
+                                                            )}
+                                                        </span>
+                                                        {unavailableReason && (
+                                                            <span style={unavailableBadgeStyle}>
+                                                                {unavailableReason}
+                                                            </span>
+                                                        )}
+                                                        {isPromoNow && (
+                                                            <span style={promoBadgeStyle}>
+                                                                {t('orders.promoNowBadge', {
+                                                                    percent: discountPercent,
+                                                                    defaultValue: `Teraz w promocji -${discountPercent}%`,
+                                                                })}
+                                                            </span>
+                                                        )}
+                                                    </div>
+
+                                                    <div style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                                        <div>
+                                                            {paidLineTotal.toFixed(2)} {currencyLabel}
+                                                        </div>
+                                                        {isPromoNow && (
+                                                            <div
+                                                                style={{
+                                                                    fontSize: '0.75rem',
+                                                                    marginTop: '0.1rem',
+                                                                    display: 'flex',
+                                                                    justifyContent: 'flex-end',
+                                                                    alignItems: 'center',
+                                                                    gap: '0.35rem',
+                                                                }}
+                                                            >
+                                                                <span
+                                                                    style={{
+                                                                        color: 'var(--muted)',
+                                                                        textDecoration: 'line-through',
+                                                                    }}
+                                                                >
+                                                                    {currentLineRegular.toFixed(2)} {currencyLabel}
+                                                                </span>
+                                                                <strong
+                                                                    style={{
+                                                                        color: isDark ? '#ff9e96' : '#b3261e',
+                                                                    }}
+                                                                >
+                                                                    {currentLinePromo.toFixed(2)} {currencyLabel}
+                                                                </strong>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                </li>
+                                            );
+                                        })}
                                     </ul>
 
                                     <div
                                         style={{
                                             display: 'flex',
                                             justifyContent: 'space-between',
-                                            alignItems: 'baseline',
+                                            alignItems: 'center',
                                             flexWrap: 'wrap',
                                             gap: '0.75rem',
                                             paddingTop: '0.75rem',
@@ -360,24 +764,60 @@ export default function MyOrdersModal({ isOpen, onClose }) {
                                             )}
                                         </div>
 
-                                        {activeTab === 'upcoming' && String(order.status).toLowerCase() !== 'cancelled' && (
-                                            order.canCancel ? (
+                                        <div
+                                            style={{
+                                                display: 'flex',
+                                                flexDirection: 'column',
+                                                alignItems: 'flex-end',
+                                                gap: '0.35rem',
+                                            }}
+                                        >
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                                {activeTab === 'upcoming' && String(order.status).toLowerCase() !== 'cancelled' && (
+                                                    order.canCancel ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleCancelOrder(order)}
+                                                            disabled={cancellingId === order.id}
+                                                            style={cancelButtonStyle}
+                                                        >
+                                                            {cancellingId === order.id ? t('orders.cancelling') : t('orders.cancelBtn')}
+                                                        </button>
+                                                    ) : (
+                                                        <span style={{ fontSize: '0.74rem', color: 'var(--muted)' }}>
+                                                            {t('orders.cancelDeadlineInfo', {
+                                                                time: translatePrepTimeLabel(order.requiredCancelLabel),
+                                                            })}
+                                                        </span>
+                                                    )
+                                                )}
+
                                                 <button
                                                     type="button"
-                                                    onClick={() => handleCancelOrder(order)}
-                                                    disabled={cancellingId === order.id}
-                                                    style={cancelButtonStyle}
+                                                    onClick={() => handleReorder(order)}
+                                                    disabled={isReorderDisabled}
+                                                    title={reorderState.summaryReason || undefined}
+                                                    style={getReorderButtonStyle(isReorderDisabled)}
                                                 >
-                                                    {cancellingId === order.id ? t('orders.cancelling') : t('orders.cancelBtn')}
+                                                    {reorderingId === order.id
+                                                        ? t('orders.reordering', { defaultValue: 'Dodawanie...' })
+                                                        : t('orders.reorderBtn', { defaultValue: 'Zamów ponownie' })}
                                                 </button>
-                                            ) : (
-                                                <span style={{ fontSize: '0.74rem', color: 'var(--muted)' }}>
-                                                    {t('orders.cancelDeadlineInfo', {
-                                                        time: translatePrepTimeLabel(order.requiredCancelLabel),
-                                                    })}
+                                            </div>
+
+                                            {reorderState.summaryReason && (
+                                                <span
+                                                    style={{
+                                                        fontSize: '0.73rem',
+                                                        color: isDark ? '#ff9e96' : '#b3261e',
+                                                        textAlign: 'right',
+                                                        maxWidth: '340px',
+                                                    }}
+                                                >
+                                                    {reorderState.summaryReason}
                                                 </span>
-                                            )
-                                        )}
+                                            )}
+                                        </div>
                                     </div>
                                 </div>
                             );
