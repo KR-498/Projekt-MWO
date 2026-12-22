@@ -28,12 +28,12 @@ async function ensureDishImagesTable() {
   try {
     await pool.query(`
       CREATE TABLE IF NOT EXISTS dish_images (
-        id SERIAL PRIMARY KEY,
-        file_name VARCHAR(150),
+                                               id SERIAL PRIMARY KEY,
+                                               file_name VARCHAR(150),
         mime_type VARCHAR(50) NOT NULL,
         image_data BYTEA NOT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      );
+        );
     `);
   } catch (err) {
     console.error("Błąd weryfikacji tabeli dish_images:", err.message);
@@ -51,11 +51,32 @@ function resolveDishImageUrl(req, rawUrl) {
   return trimmed;
 }
 
+const VALID_AVAILABILITY_STATUSES = new Set([
+  "available",
+  "sold_out",
+  "out_of_stock",
+]);
+
+function normalizeAvailabilityStatus(rawStatus, isAvailableFallback = true) {
+  const cleaned = String(rawStatus || "").trim().toLowerCase();
+  if (VALID_AVAILABILITY_STATUSES.has(cleaned)) {
+    return cleaned;
+  }
+  return isAvailableFallback === false ? "sold_out" : "available";
+}
+
 function formatDishRow(req, row) {
   if (!row) return row;
+  const availabilityStatus = normalizeAvailabilityStatus(
+      row.availability_status,
+      row.is_available,
+  );
   return {
     ...row,
     image_url: resolveDishImageUrl(req, row.image_url),
+    availability_status: availabilityStatus,
+    is_available:
+        row.is_available === false ? false : availabilityStatus === "available",
   };
 }
 
@@ -153,19 +174,20 @@ app.get("/api/dishes", async (req, res) => {
         CASE
           WHEN d.promo_expires_at IS NULL OR d.promo_expires_at > NOW() THEN d.promo_price
           ELSE NULL
-        END AS promo_price,
+          END AS promo_price,
         CASE
           WHEN d.promo_expires_at IS NULL OR d.promo_expires_at > NOW() THEN d.promo_expires_at
           ELSE NULL
-        END AS promo_expires_at,
+          END AS promo_expires_at,
         d.tag,
         d.is_available,
+        d.availability_status,
         d.image_url,
         c.name AS category_name,
         c.display_order
       FROM dishes d
              JOIN categories c ON d.category_id = c.id
-      WHERE d.is_available = TRUE
+      WHERE (d.is_available = TRUE OR d.availability_status IN ('sold_out', 'out_of_stock'))
       ORDER BY c.display_order, d.id;
     `;
     const result = await pool.query(query);
@@ -217,29 +239,31 @@ app.get("/api/child-dishes", async (req, res) => {
         CASE
           WHEN cd.promo_expires_at IS NULL OR cd.promo_expires_at > NOW() THEN cd.promo_price
           ELSE NULL
-        END AS promo_price,
+          END AS promo_price,
         CASE
           WHEN cd.promo_expires_at IS NULL OR cd.promo_expires_at > NOW() THEN cd.promo_expires_at
           ELSE NULL
-        END AS promo_expires_at,
+          END AS promo_expires_at,
         cd.tag,
         cd.is_available,
+        cd.availability_status,
         cd.image_url,
         cdc.name AS category_name,
         cdc.display_order
       FROM child_dishes cd
              JOIN child_dishes_categories cdc ON cd.category_id = cdc.id
-      WHERE cd.is_available = TRUE
+      WHERE (cd.is_available = TRUE OR cd.availability_status IN ('sold_out', 'out_of_stock'))
       ORDER BY cdc.display_order, cd.id;
     `;
     const result = await pool.query(query);
     res.json(result.rows.map((row) => formatDishRow(req, row)));
   } catch (err) {
     console.error("Błąd pobierania menu dziecięcego:", err.message);
-    res.status(500).json({ error: "Błąd serwera podczas pobierania menu dziecięcego" });
+    res
+        .status(500)
+        .json({ error: "Błąd serwera podczas pobierania menu dziecięcego" });
   }
 });
-
 
 // Pobieranie godzin otwarcia z bazy danych
 app.get("/api/opening-hours", async (req, res) => {
@@ -442,137 +466,263 @@ app.put("/api/opening-hours", requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
-// Masowe ustawianie promocji z opcjonalną datą wygaśnięcia (tylko admin)
 // Masowe ustawianie promocji dla dań głównych (ID > 0) oraz dziecięcych (ID < 0)
-app.put("/api/admin/dishes/bulk-discount", requireAuth, requireAdmin, async (req, res) => {
-  const { dishIds, discountType, discountValue, expiresAt } = req.body;
+app.put(
+    "/api/admin/dishes/bulk-discount",
+    requireAuth,
+    requireAdmin,
+    async (req, res) => {
+      const { dishIds, discountType, discountValue, expiresAt } = req.body;
 
-  if (!Array.isArray(dishIds) || dishIds.length === 0) {
-    return res.status(400).json({ error: "Zaznacz przynajmniej jedną potrawę z listy." });
-  }
-
-  const numericIds = dishIds.map(Number).filter((id) => Number.isInteger(id) && id !== 0);
-
-  if (numericIds.length === 0) {
-    return res.status(400).json({ error: "Nieprawidłowe identyfikatory potraw." });
-  }
-
-  const mainIds = numericIds.filter((id) => id > 0);
-  const childIds = numericIds.filter((id) => id < 0).map((id) => Math.abs(id));
-
-  const val = Number(String(discountValue).replace(",", "."));
-  if (Number.isNaN(val) || val <= 0) {
-    return res.status(400).json({ error: "Podaj poprawną wartość zniżki większą od 0." });
-  }
-  if (discountType === "percent" && val >= 100) {
-    return res.status(400).json({ error: "Rabat procentowy musi być mniejszy niż 100%." });
-  }
-
-  let parsedExpiresAt = null;
-  if (expiresAt) {
-    const expDate = new Date(expiresAt);
-    if (Number.isNaN(expDate.getTime()) || expDate <= new Date()) {
-      return res.status(400).json({ error: "Data wygaśnięcia promocji musi być w przyszłości." });
-    }
-    parsedExpiresAt = expDate.toISOString();
-  }
-
-  try {
-    const targets = [];
-
-    if (mainIds.length > 0) {
-      const mainRes = await pool.query(
-        "SELECT id, name, price FROM dishes WHERE id = ANY($1::int[]);",
-        [mainIds]
-      );
-      for (const r of mainRes.rows) {
-        targets.push({ table: "dishes", id: r.id, name: r.name, price: Number(r.price) });
+      if (!Array.isArray(dishIds) || dishIds.length === 0) {
+        return res
+            .status(400)
+            .json({ error: "Zaznacz przynajmniej jedną potrawę z listy." });
       }
-    }
 
-    if (childIds.length > 0) {
-      const childRes = await pool.query(
-        "SELECT id, name, price FROM child_dishes WHERE id = ANY($1::int[]);",
-        [childIds]
-      );
-      for (const r of childRes.rows) {
-        targets.push({ table: "child_dishes", id: r.id, name: r.name, price: Number(r.price) });
+      const numericIds = dishIds
+          .map(Number)
+          .filter((id) => Number.isInteger(id) && id !== 0);
+
+      if (numericIds.length === 0) {
+        return res
+            .status(400)
+            .json({ error: "Nieprawidłowe identyfikatory potraw." });
       }
-    }
 
-    if (targets.length === 0) {
-      return res.status(404).json({ error: "Nie znaleziono wybranych potraw." });
-    }
+      const mainIds = numericIds.filter((id) => id > 0);
+      const childIds = numericIds
+          .filter((id) => id < 0)
+          .map((id) => Math.abs(id));
 
-    for (const item of targets) {
-      const newPromoPrice =
-        discountType === "percent"
-          ? Number((item.price * (1 - val / 100)).toFixed(2))
-          : Number(val.toFixed(2));
+      const val = Number(String(discountValue).replace(",", "."));
+      if (Number.isNaN(val) || val <= 0) {
+        return res
+            .status(400)
+            .json({ error: "Podaj poprawną wartość zniżki większą od 0." });
+      }
+      if (discountType === "percent" && val >= 100) {
+        return res
+            .status(400)
+            .json({ error: "Rabat procentowy musi być mniejszy niż 100%." });
+      }
 
-      if (newPromoPrice <= 0 || newPromoPrice >= item.price) {
-        return res.status(400).json({
-          error: `Cena po rabacie dla dania „${item.name}” (${newPromoPrice.toFixed(2)} zł) musi być niższa niż regularna (${item.price.toFixed(2)} zł).`,
+      let parsedExpiresAt = null;
+      if (expiresAt) {
+        const expDate = new Date(expiresAt);
+        if (Number.isNaN(expDate.getTime()) || expDate <= new Date()) {
+          return res.status(400).json({
+            error: "Data wygaśnięcia promocji musi być w przyszłości.",
+          });
+        }
+        parsedExpiresAt = expDate.toISOString();
+      }
+
+      try {
+        const targets = [];
+
+        if (mainIds.length > 0) {
+          const mainRes = await pool.query(
+              "SELECT id, name, price FROM dishes WHERE id = ANY($1::int[]);",
+              [mainIds],
+          );
+          for (const r of mainRes.rows) {
+            targets.push({
+              table: "dishes",
+              id: r.id,
+              name: r.name,
+              price: Number(r.price),
+            });
+          }
+        }
+
+        if (childIds.length > 0) {
+          const childRes = await pool.query(
+              "SELECT id, name, price FROM child_dishes WHERE id = ANY($1::int[]);",
+              [childIds],
+          );
+          for (const r of childRes.rows) {
+            targets.push({
+              table: "child_dishes",
+              id: r.id,
+              name: r.name,
+              price: Number(r.price),
+            });
+          }
+        }
+
+        if (targets.length === 0) {
+          return res
+              .status(404)
+              .json({ error: "Nie znaleziono wybranych potraw." });
+        }
+
+        for (const item of targets) {
+          const newPromoPrice =
+              discountType === "percent"
+                  ? Number((item.price * (1 - val / 100)).toFixed(2))
+                  : Number(val.toFixed(2));
+
+          if (newPromoPrice <= 0 || newPromoPrice >= item.price) {
+            return res.status(400).json({
+              error: `Cena po rabacie dla dania „${item.name}” (${newPromoPrice.toFixed(2)} zł) musi być niższa niż regularna (${item.price.toFixed(2)} zł).`,
+            });
+          }
+        }
+
+        const client = await pool.connect();
+        try {
+          await client.query("BEGIN");
+          for (const item of targets) {
+            const newPromoPrice =
+                discountType === "percent"
+                    ? Number((item.price * (1 - val / 100)).toFixed(2))
+                    : Number(val.toFixed(2));
+
+            await client.query(
+                `UPDATE ${item.table} SET promo_price = $1, promo_expires_at = $2 WHERE id = $3;`,
+                [newPromoPrice, parsedExpiresAt, item.id],
+            );
+          }
+          await client.query("COMMIT");
+        } catch (dbErr) {
+          await client.query("ROLLBACK");
+          throw dbErr;
+        } finally {
+          client.release();
+        }
+
+        res.json({
+          success: true,
+          message: `Aktywowano promocję dla ${targets.length} potraw!`,
         });
+      } catch (err) {
+        console.error("Błąd masowej aktualizacji zniżek:", err.message);
+        res
+            .status(500)
+            .json({ error: "Błąd serwera podczas zapisywania promocji." });
       }
-    }
-
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      for (const item of targets) {
-        const newPromoPrice =
-          discountType === "percent"
-            ? Number((item.price * (1 - val / 100)).toFixed(2))
-            : Number(val.toFixed(2));
-
-        await client.query(
-          `UPDATE ${item.table} SET promo_price = $1, promo_expires_at = $2 WHERE id = $3;`,
-          [newPromoPrice, parsedExpiresAt, item.id]
-        );
-      }
-      await client.query("COMMIT");
-    } catch (dbErr) {
-      await client.query("ROLLBACK");
-      throw dbErr;
-    } finally {
-      client.release();
-    }
-
-    res.json({
-      success: true,
-      message: `Aktywowano promocję dla ${targets.length} potraw!`,
-    });
-  } catch (err) {
-    console.error("Błąd masowej aktualizacji zniżek:", err.message);
-    res.status(500).json({ error: "Błąd serwera podczas zapisywania promocji." });
-  }
-});
+    },
+);
 
 // Usuwanie pojedynczej promocji (ID > 0 -> dishes, ID < 0 -> child_dishes)
-app.delete("/api/admin/dishes/:id/discount", requireAuth, requireAdmin, async (req, res) => {
-  const rawId = Number(req.params.id);
-  if (!Number.isInteger(rawId) || rawId === 0) {
-    return res.status(400).json({ error: "Nieprawidłowy identyfikator potrawy." });
-  }
+app.delete(
+    "/api/admin/dishes/:id/discount",
+    requireAuth,
+    requireAdmin,
+    async (req, res) => {
+      const rawId = Number(req.params.id);
+      if (!Number.isInteger(rawId) || rawId === 0) {
+        return res
+            .status(400)
+            .json({ error: "Nieprawidłowy identyfikator potrawy." });
+      }
 
-  const table = rawId < 0 ? "child_dishes" : "dishes";
-  const dbId = Math.abs(rawId);
+      const table = rawId < 0 ? "child_dishes" : "dishes";
+      const dbId = Math.abs(rawId);
 
-  try {
-    await pool.query(
-      `UPDATE ${table} SET promo_price = NULL, promo_expires_at = NULL WHERE id = $1;`,
-      [dbId]
-    );
-    res.json({ success: true, message: "Promocja została usunięta." });
-  } catch (err) {
-    console.error("Błąd usuwania promocji:", err.message);
-    res.status(500).json({ error: "Błąd serwera podczas usuwania promocji." });
-  }
-});
+      try {
+        await pool.query(
+            `UPDATE ${table} SET promo_price = NULL, promo_expires_at = NULL WHERE id = $1;`,
+            [dbId],
+        );
+        res.json({ success: true, message: "Promocja została usunięta." });
+      } catch (err) {
+        console.error("Błąd usuwania promocji:", err.message);
+        res
+            .status(500)
+            .json({ error: "Błąd serwera podczas usuwania promocji." });
+      }
+    },
+);
 
+// Szybka zmiana statusu dostępności dania (ID > 0 -> dishes, ID < 0 -> child_dishes)
+app.patch(
+    "/api/admin/dishes/:id/availability",
+    requireAuth,
+    requireAdmin,
+    async (req, res) => {
+      const rawId = Number(req.params.id);
+      if (!Number.isInteger(rawId) || rawId === 0) {
+        return res
+            .status(400)
+            .json({ error: "Nieprawidłowy identyfikator potrawy." });
+      }
 
+      const requestedStatus = String(req.body?.availability_status || "")
+          .trim()
+          .toLowerCase();
+      if (!VALID_AVAILABILITY_STATUSES.has(requestedStatus)) {
+        return res.status(400).json({
+          error:
+              "Nieprawidłowy status dostępności. Dozwolone: available, sold_out, out_of_stock.",
+        });
+      }
 
+      const isKidsDish = rawId < 0;
+      const table = isKidsDish ? "child_dishes" : "dishes";
+      const catTable = isKidsDish ? "child_dishes_categories" : "categories";
+      const dbId = Math.abs(rawId);
+      const isAvailable = requestedStatus === "available";
+
+      try {
+        const updateRes = await pool.query(
+            `UPDATE ${table} AS d
+         SET availability_status = $1,
+             is_available = $2
+         FROM ${catTable} AS c
+         WHERE d.id = $3 AND d.category_id = c.id
+         RETURNING
+           d.id,
+           d.category_id,
+           d.name,
+           d.description,
+           d.price,
+           CASE
+             WHEN d.promo_expires_at IS NULL OR d.promo_expires_at > NOW() THEN d.promo_price
+             ELSE NULL
+           END AS promo_price,
+           CASE
+             WHEN d.promo_expires_at IS NULL OR d.promo_expires_at > NOW() THEN d.promo_expires_at
+             ELSE NULL
+           END AS promo_expires_at,
+           d.tag,
+           d.is_available,
+           d.availability_status,
+           d.image_url,
+           c.name AS category_name,
+           c.display_order;`,
+            [requestedStatus, isAvailable, dbId],
+        );
+
+        if (updateRes.rows.length === 0) {
+          return res
+              .status(404)
+              .json({ error: "Nie znaleziono wybranej potrawy." });
+        }
+
+        const statusLabels = {
+          available: "Dostępne",
+          sold_out: "Wyprzedane",
+          out_of_stock: "Brak w magazynie",
+        };
+
+        res.json({
+          success: true,
+          message: `Zmieniono status dania „${updateRes.rows[0].name}” na: ${statusLabels[requestedStatus]}.`,
+          dish: formatDishRow(req, {
+            ...updateRes.rows[0],
+            is_kids_dish: isKidsDish,
+          }),
+        });
+      } catch (err) {
+        console.error("Błąd zmiany statusu dostępności:", err.message);
+        res.status(500).json({
+          error: "Błąd serwera podczas zmiany statusu dostępności.",
+        });
+      }
+    },
+);
 
 // ==========================================
 // ZARZĄDZANIE POSIŁKAMI PRZEZ ADMINA (dishes & child_dishes)
@@ -659,7 +809,7 @@ async function deleteStoredDishImageIfUnused(imageUrl, dbQueryable = pool) {
     const usageDishes = await dbQueryable.query(
         `SELECT COUNT(*)::int AS cnt
          FROM dishes
-         WHERE is_available = TRUE
+         WHERE (is_available = TRUE OR availability_status IN ('sold_out', 'out_of_stock'))
            AND (image_url = $1 OR image_url LIKE $2)`,
         [relPath, absPattern],
     );
@@ -671,7 +821,7 @@ async function deleteStoredDishImageIfUnused(imageUrl, dbQueryable = pool) {
       const usageChild = await dbQueryable.query(
           `SELECT COUNT(*)::int AS cnt
            FROM child_dishes
-           WHERE is_available = TRUE
+           WHERE (is_available = TRUE OR availability_status IN ('sold_out', 'out_of_stock'))
              AND (image_url = $1 OR image_url LIKE $2)`,
           [relPath, absPattern],
       );
@@ -691,9 +841,17 @@ async function deleteStoredDishImageIfUnused(imageUrl, dbQueryable = pool) {
   }
 }
 
-// Dodawanie nowego posiłku do bazy danych wraz z zapisem zdjęcia w public/res/dishes (tylko admin@admin.com)
+// Dodawanie nowego posiłku do bazy danych wraz z zapisem zdjęcia w tabeli dish_images (tylko admin@admin.com)
 app.post("/api/dishes", requireAuth, requireAdmin, async (req, res) => {
-  const { category_id, name, description, price, tag, image_data } = req.body;
+  const {
+    category_id,
+    name,
+    description,
+    price,
+    tag,
+    image_data,
+    availability_status,
+  } = req.body;
 
   const trimmedName = String(name || "").trim();
   const categoryIdNum = Number(category_id);
@@ -733,6 +891,15 @@ app.post("/api/dishes", requireAuth, requireAdmin, async (req, res) => {
         .json({ error: "Wybierz zdjęcie posiłku z komputera." });
   }
 
+  const nextAvailabilityStatus =
+      availability_status !== undefined
+          ? String(availability_status || "").trim().toLowerCase()
+          : "available";
+  if (!VALID_AVAILABILITY_STATUSES.has(nextAvailabilityStatus)) {
+    return res.status(400).json({ error: "Nieprawidłowy status dostępności." });
+  }
+  const isAvailable = nextAvailabilityStatus === "available";
+
   try {
     const catCheck = await pool.query(
         "SELECT id, name, display_order FROM categories WHERE id = $1",
@@ -745,15 +912,17 @@ app.post("/api/dishes", requireAuth, requireAdmin, async (req, res) => {
     const savedImagePath = await saveUploadedDishImage(image_data, trimmedName);
 
     const insertRes = await pool.query(
-        `INSERT INTO dishes (category_id, name, description, price, tag, is_available, image_url)
-         VALUES ($1, $2, $3, $4, $5, TRUE, $6)
-           RETURNING id, category_id, name, description, price, tag, is_available, image_url;`,
+        `INSERT INTO dishes (category_id, name, description, price, tag, is_available, availability_status, image_url)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           RETURNING id, category_id, name, description, price, tag, is_available, availability_status, image_url;`,
         [
           categoryIdNum,
           trimmedName,
           cleanDesc,
           parsedPrice.toFixed(2),
           cleanTag,
+          isAvailable,
+          nextAvailabilityStatus,
           savedImagePath,
         ],
     );
@@ -778,7 +947,7 @@ app.post("/api/dishes", requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
-// Pełna edycja posiłku w bazie danych (nazwa, kategoria, cena, opis, tag, zdjęcie — tylko admin@admin.com)
+// Pełna edycja posiłku w bazie danych (nazwa, kategoria, cena, opis, tag, status, zdjęcie — tylko admin@admin.com)
 app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
   const dishId = Number(req.params.id);
   if (!Number.isInteger(dishId) || dishId <= 0) {
@@ -786,8 +955,8 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
   }
 
   try {
-        const existingRes = await pool.query(
-        "SELECT id, category_id, name, description, price, promo_price, promo_expires_at, tag, is_available, image_url FROM dishes WHERE id = $1",
+    const existingRes = await pool.query(
+        "SELECT id, category_id, name, description, price, promo_price, promo_expires_at, tag, is_available, availability_status, image_url FROM dishes WHERE id = $1",
         [dishId],
     );
 
@@ -796,10 +965,20 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
     }
     const existing = existingRes.rows[0];
 
-    const { category_id, name, description, price, tag, image_data } = req.body;
+    const {
+      category_id,
+      name,
+      description,
+      price,
+      tag,
+      image_data,
+      availability_status,
+    } = req.body;
 
     const trimmedName =
-        name !== undefined ? String(name || "").trim() : String(existing.name || "").trim();
+        name !== undefined
+            ? String(name || "").trim()
+            : String(existing.name || "").trim();
     if (!trimmedName || trimmedName.length > 100) {
       return res.status(400).json({
         error: "Podaj nazwę posiłku (maksymalnie 100 znaków).",
@@ -807,7 +986,9 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
     }
 
     const categoryIdNum =
-        category_id !== undefined ? Number(category_id) : Number(existing.category_id);
+        category_id !== undefined
+            ? Number(category_id)
+            : Number(existing.category_id);
     if (!Number.isInteger(categoryIdNum) || categoryIdNum <= 0) {
       return res.status(400).json({ error: "Wybierz poprawną kategorię dania." });
     }
@@ -840,6 +1021,24 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
             ? String(tag || "").trim().slice(0, 30) || null
             : existing.tag;
 
+    const hasStatusInBody = availability_status !== undefined;
+    let nextAvailabilityStatus = normalizeAvailabilityStatus(
+        existing.availability_status,
+        existing.is_available,
+    );
+    if (hasStatusInBody) {
+      const requested = String(availability_status || "").trim().toLowerCase();
+      if (!VALID_AVAILABILITY_STATUSES.has(requested)) {
+        return res.status(400).json({
+          error: "Nieprawidłowy status dostępności.",
+        });
+      }
+      nextAvailabilityStatus = requested;
+    }
+    const nextIsAvailable = hasStatusInBody
+        ? nextAvailabilityStatus === "available"
+        : existing.is_available;
+
     const catCheck = await pool.query(
         "SELECT id, name, display_order FROM categories WHERE id = $1",
         [categoryIdNum],
@@ -860,8 +1059,9 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
     let nextPromoPrice = existing.promo_price;
     let nextPromoExpiresAt = existing.promo_expires_at;
     const isPromoActive =
-      existing.promo_price !== null &&
-      (!existing.promo_expires_at || new Date(existing.promo_expires_at) > new Date());
+        existing.promo_price !== null &&
+        (!existing.promo_expires_at ||
+            new Date(existing.promo_expires_at) > new Date());
 
     if (isPromoActive) {
       const oldPrice = Number(existing.price);
@@ -872,8 +1072,11 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
         nextPromoPrice = null;
         nextPromoExpiresAt = null;
       } else if (oldPrice > 0 && oldPromo > 0 && oldPromo < oldPrice) {
-        const discountPercent = Math.round((1 - oldPromo / oldPrice) * 10000) / 100;
-        nextPromoPrice = Number((parsedPrice * (1 - discountPercent / 100)).toFixed(2));
+        const discountPercent =
+            Math.round((1 - oldPromo / oldPrice) * 10000) / 100;
+        nextPromoPrice = Number(
+            (parsedPrice * (1 - discountPercent / 100)).toFixed(2),
+        );
         if (nextPromoPrice <= 0 || nextPromoPrice >= parsedPrice) {
           nextPromoPrice = null;
           nextPromoExpiresAt = null;
@@ -890,9 +1093,11 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
              promo_price = $5,
              promo_expires_at = $6,
              tag = $7,
-             image_url = $8
-         WHERE id = $9
-           RETURNING id, category_id, name, description, price, promo_price, promo_expires_at, tag, is_available, image_url;`,
+             is_available = $8,
+             availability_status = $9,
+             image_url = $10
+         WHERE id = $11
+           RETURNING id, category_id, name, description, price, promo_price, promo_expires_at, tag, is_available, availability_status, image_url;`,
         [
           categoryIdNum,
           trimmedName,
@@ -901,12 +1106,12 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
           nextPromoPrice,
           nextPromoExpiresAt,
           cleanTag,
+          nextIsAvailable,
+          nextAvailabilityStatus,
           nextImageUrl,
           dishId,
         ],
     );
-
-
 
     if (trimmedName !== existing.name) {
       try {
@@ -945,7 +1150,7 @@ app.patch("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
-// Usuwanie posiłku z bazy danych wraz z plikiem zdjęcia w public/res/dishes (tylko admin@admin.com)
+// Usuwanie posiłku z bazy danych wraz z plikiem zdjęcia w tabeli dish_images (tylko admin@admin.com)
 app.delete("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
   const dishId = Number(req.params.id);
   if (!Number.isInteger(dishId) || dishId <= 0) {
@@ -975,7 +1180,7 @@ app.delete("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
       await client.query("ROLLBACK TO SAVEPOINT sp_delete_dish");
       if (delErr.code === "23503") {
         const hideRes = await client.query(
-            "UPDATE dishes SET is_available = FALSE WHERE id = $1 RETURNING id, name, image_url",
+            "UPDATE dishes SET is_available = FALSE, availability_status = 'available' WHERE id = $1 RETURNING id, name, image_url",
             [dishId],
         );
         deletedRow = hideRes.rows[0] || null;
@@ -1011,7 +1216,15 @@ app.delete("/api/dishes/:id", requireAuth, requireAdmin, async (req, res) => {
 // ==========================================
 
 app.post("/api/child-dishes", requireAuth, requireAdmin, async (req, res) => {
-  const { category_id, name, description, price, tag, image_data } = req.body;
+  const {
+    category_id,
+    name,
+    description,
+    price,
+    tag,
+    image_data,
+    availability_status,
+  } = req.body;
 
   const trimmedName = String(name || "").trim();
   const categoryIdNum = Number(category_id);
@@ -1051,6 +1264,15 @@ app.post("/api/child-dishes", requireAuth, requireAdmin, async (req, res) => {
         .json({ error: "Wybierz zdjęcie posiłku z komputera." });
   }
 
+  const nextAvailabilityStatus =
+      availability_status !== undefined
+          ? String(availability_status || "").trim().toLowerCase()
+          : "available";
+  if (!VALID_AVAILABILITY_STATUSES.has(nextAvailabilityStatus)) {
+    return res.status(400).json({ error: "Nieprawidłowy status dostępności." });
+  }
+  const isAvailable = nextAvailabilityStatus === "available";
+
   try {
     const catCheck = await pool.query(
         "SELECT id, name, display_order FROM child_dishes_categories WHERE id = $1",
@@ -1063,15 +1285,17 @@ app.post("/api/child-dishes", requireAuth, requireAdmin, async (req, res) => {
     const savedImagePath = await saveUploadedDishImage(image_data, trimmedName);
 
     const insertRes = await pool.query(
-        `INSERT INTO child_dishes (category_id, name, description, price, tag, is_available, image_url)
-         VALUES ($1, $2, $3, $4, $5, TRUE, $6)
-           RETURNING id, category_id, name, description, price, tag, is_available, image_url;`,
+        `INSERT INTO child_dishes (category_id, name, description, price, tag, is_available, availability_status, image_url)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           RETURNING id, category_id, name, description, price, tag, is_available, availability_status, image_url;`,
         [
           categoryIdNum,
           trimmedName,
           cleanDesc,
           parsedPrice.toFixed(2),
           cleanTag,
+          isAvailable,
+          nextAvailabilityStatus,
           savedImagePath,
         ],
     );
@@ -1080,6 +1304,7 @@ app.post("/api/child-dishes", requireAuth, requireAdmin, async (req, res) => {
       ...insertRes.rows[0],
       category_name: catCheck.rows[0].name,
       display_order: catCheck.rows[0].display_order,
+      is_kids_dish: true,
     });
 
     res.status(201).json({
@@ -1110,10 +1335,9 @@ app.patch(
 
       try {
         const existingRes = await pool.query(
-            "SELECT id, category_id, name, description, price, promo_price, promo_expires_at, tag, is_available, image_url FROM child_dishes WHERE id = $1",
+            "SELECT id, category_id, name, description, price, promo_price, promo_expires_at, tag, is_available, availability_status, image_url FROM child_dishes WHERE id = $1",
             [dishId],
         );
-
 
         if (existingRes.rows.length === 0) {
           return res
@@ -1122,8 +1346,15 @@ app.patch(
         }
         const existing = existingRes.rows[0];
 
-        const { category_id, name, description, price, tag, image_data } =
-            req.body;
+        const {
+          category_id,
+          name,
+          description,
+          price,
+          tag,
+          image_data,
+          availability_status,
+        } = req.body;
 
         const trimmedName =
             name !== undefined
@@ -1179,6 +1410,24 @@ app.patch(
                 ? String(tag || "").trim().slice(0, 30) || null
                 : existing.tag;
 
+        const hasStatusInBody = availability_status !== undefined;
+        let nextAvailabilityStatus = normalizeAvailabilityStatus(
+            existing.availability_status,
+            existing.is_available,
+        );
+        if (hasStatusInBody) {
+          const requested = String(availability_status || "").trim().toLowerCase();
+          if (!VALID_AVAILABILITY_STATUSES.has(requested)) {
+            return res.status(400).json({
+              error: "Nieprawidłowy status dostępności.",
+            });
+          }
+          nextAvailabilityStatus = requested;
+        }
+        const nextIsAvailable = hasStatusInBody
+            ? nextAvailabilityStatus === "available"
+            : existing.is_available;
+
         const catCheck = await pool.query(
             "SELECT id, name, display_order FROM child_dishes_categories WHERE id = $1",
             [categoryIdNum],
@@ -1203,8 +1452,9 @@ app.patch(
         let nextPromoPrice = existing.promo_price;
         let nextPromoExpiresAt = existing.promo_expires_at;
         const isPromoActive =
-          existing.promo_price !== null &&
-          (!existing.promo_expires_at || new Date(existing.promo_expires_at) > new Date());
+            existing.promo_price !== null &&
+            (!existing.promo_expires_at ||
+                new Date(existing.promo_expires_at) > new Date());
 
         if (isPromoActive) {
           const oldPrice = Number(existing.price);
@@ -1215,8 +1465,11 @@ app.patch(
             nextPromoPrice = null;
             nextPromoExpiresAt = null;
           } else if (oldPrice > 0 && oldPromo > 0 && oldPromo < oldPrice) {
-            const discountPercent = Math.round((1 - oldPromo / oldPrice) * 10000) / 100;
-            nextPromoPrice = Number((parsedPrice * (1 - discountPercent / 100)).toFixed(2));
+            const discountPercent =
+                Math.round((1 - oldPromo / oldPrice) * 10000) / 100;
+            nextPromoPrice = Number(
+                (parsedPrice * (1 - discountPercent / 100)).toFixed(2),
+            );
             if (nextPromoPrice <= 0 || nextPromoPrice >= parsedPrice) {
               nextPromoPrice = null;
               nextPromoExpiresAt = null;
@@ -1233,9 +1486,11 @@ app.patch(
                  promo_price = $5,
                  promo_expires_at = $6,
                  tag = $7,
-                 image_url = $8
-             WHERE id = $9
-               RETURNING id, category_id, name, description, price, promo_price, promo_expires_at, tag, is_available, image_url;`,
+                 is_available = $8,
+                 availability_status = $9,
+                 image_url = $10
+             WHERE id = $11
+               RETURNING id, category_id, name, description, price, promo_price, promo_expires_at, tag, is_available, availability_status, image_url;`,
             [
               categoryIdNum,
               trimmedName,
@@ -1244,12 +1499,12 @@ app.patch(
               nextPromoPrice,
               nextPromoExpiresAt,
               cleanTag,
+              nextIsAvailable,
+              nextAvailabilityStatus,
               nextImageUrl,
               dishId,
             ],
         );
-
-
 
         if (trimmedName !== existing.name) {
           try {
@@ -1270,6 +1525,7 @@ app.patch(
           ...updateRes.rows[0],
           category_name: catCheck.rows[0].name,
           display_order: catCheck.rows[0].display_order,
+          is_kids_dish: true,
         });
 
         res.json({
@@ -1324,7 +1580,7 @@ app.delete(
           await client.query("ROLLBACK TO SAVEPOINT sp_delete_child_dish");
           if (delErr.code === "23503") {
             const hideRes = await client.query(
-                "UPDATE child_dishes SET is_available = FALSE WHERE id = $1 RETURNING id, name, image_url",
+                "UPDATE child_dishes SET is_available = FALSE, availability_status = 'available' WHERE id = $1 RETURNING id, name, image_url",
                 [dishId],
             );
             deletedRow = hideRes.rows[0] || null;
@@ -1706,7 +1962,7 @@ app.get("/api/auth/me", requireAuth, async (req, res) => {
     if (!user)
       return res.status(404).json({ error: "Użytkownik nie istnieje." });
     res.json({ user });
-  } catch (err) {
+  } catch {
     res.status(500).json({ error: "Błąd serwera." });
   }
 });
@@ -1782,12 +2038,14 @@ app.get("/api/dishes/ranking", async (req, res) => {
                CASE
                  WHEN d.promo_expires_at IS NULL OR d.promo_expires_at > NOW() THEN d.promo_price
                  ELSE NULL
-               END AS promo_price,
+                 END AS promo_price,
                CASE
                  WHEN d.promo_expires_at IS NULL OR d.promo_expires_at > NOW() THEN d.promo_expires_at
                  ELSE NULL
-               END AS promo_expires_at,
+                 END AS promo_expires_at,
                d.tag,
+               d.is_available,
+               d.availability_status,
                d.image_url,
                c.name AS category_name,
                COUNT(r.id)::int AS reviews_count,
@@ -1795,8 +2053,8 @@ app.get("/api/dishes/ranking", async (req, res) => {
              FROM dishes d
                     JOIN categories c ON d.category_id = c.id
                     LEFT JOIN dish_reviews r ON r.dish_id = d.id
-             WHERE d.is_available = TRUE
-             GROUP BY d.id, d.name, d.description, d.price, d.promo_price, d.promo_expires_at, d.tag, d.image_url, c.name
+             WHERE (d.is_available = TRUE OR d.availability_status IN ('sold_out', 'out_of_stock'))
+             GROUP BY d.id, d.name, d.description, d.price, d.promo_price, d.promo_expires_at, d.tag, d.is_available, d.availability_status, d.image_url, c.name
 
              UNION ALL
 
@@ -1809,12 +2067,14 @@ app.get("/api/dishes/ranking", async (req, res) => {
                CASE
                  WHEN d.promo_expires_at IS NULL OR d.promo_expires_at > NOW() THEN d.promo_price
                  ELSE NULL
-               END AS promo_price,
+                 END AS promo_price,
                CASE
                  WHEN d.promo_expires_at IS NULL OR d.promo_expires_at > NOW() THEN d.promo_expires_at
                  ELSE NULL
-               END AS promo_expires_at,
+                 END AS promo_expires_at,
                d.tag,
+               d.is_available,
+               d.availability_status,
                d.image_url,
                c.name AS category_name,
                COUNT(r.id)::int AS reviews_count,
@@ -1822,8 +2082,8 @@ app.get("/api/dishes/ranking", async (req, res) => {
              FROM child_dishes d
                     JOIN child_dishes_categories c ON d.category_id = c.id
                     LEFT JOIN dish_reviews r ON r.dish_id = -d.id
-             WHERE d.is_available = TRUE
-             GROUP BY d.id, d.name, d.description, d.price, d.promo_price, d.promo_expires_at, d.tag, d.image_url, c.name
+             WHERE (d.is_available = TRUE OR d.availability_status IN ('sold_out', 'out_of_stock'))
+             GROUP BY d.id, d.name, d.description, d.price, d.promo_price, d.promo_expires_at, d.tag, d.is_available, d.availability_status, d.image_url, c.name
            ) combined_ranking
       ORDER BY
         CASE WHEN reviews_count > 0 THEN 0 ELSE 1 END,
@@ -1835,23 +2095,25 @@ app.get("/api/dishes/ranking", async (req, res) => {
     res.json(result.rows.map((row) => formatDishRow(req, row)));
   } catch (err) {
     console.error("Błąd pobierania rankingu potraw:", err.message);
-    res.status(500).json({ error: "Błąd serwera podczas pobierania rankingu." });
+    res
+        .status(500)
+        .json({ error: "Błąd serwera podczas pobierania rankingu." });
   }
 });
-
-
 
 // Pobieranie zdjęcia dania z menu dziecięcego z bazy danych
 app.get("/api/child-dish-images/:id", async (req, res) => {
   const imageId = Number(req.params.id);
   if (!Number.isInteger(imageId) || imageId <= 0) {
-    return res.status(400).json({ error: "Nieprawidłowy identyfikator zdjęcia." });
+    return res
+        .status(400)
+        .json({ error: "Nieprawidłowy identyfikator zdjęcia." });
   }
 
   try {
     const result = await pool.query(
-      "SELECT mime_type, image_data FROM child_dish_images WHERE id = $1;",
-      [imageId]
+        "SELECT mime_type, image_data FROM child_dish_images WHERE id = $1;",
+        [imageId],
     );
     const row = result.rows.at(0);
 
@@ -1864,11 +2126,13 @@ app.get("/api/child-dish-images/:id", async (req, res) => {
     res.setHeader("Cache-Control", "public, max-age=86400");
     res.send(row.image_data);
   } catch (err) {
-    console.error("Błąd pobierania zdjęcia dania dziecięcego z bazy:", err.message);
+    console.error(
+        "Błąd pobierania zdjęcia dania dziecięcego z bazy:",
+        err.message,
+    );
     res.status(500).json({ error: "Błąd serwera podczas pobierania zdjęcia." });
   }
 });
-
 
 // Dodawanie oceny do konkretnego dania (dodatnie dishId -> dishes, ujemne dishId -> child_dishes)
 app.post("/api/dishes/:dishId/reviews", requireAuth, async (req, res) => {
@@ -1892,12 +2156,13 @@ app.post("/api/dishes/:dishId/reviews", requireAuth, async (req, res) => {
 
     const dishResult = isKidsDish
         ? await pool.query(
-            "SELECT id, name FROM child_dishes WHERE id = $1 AND is_available = TRUE",
+            "SELECT id, name FROM child_dishes WHERE id = $1 AND (is_available = TRUE OR availability_status IN ('sold_out', 'out_of_stock'))",
             [rawDishId],
         )
-        : await pool.query("SELECT id, name FROM dishes WHERE id = $1", [
-          rawDishId,
-        ]);
+        : await pool.query(
+            "SELECT id, name FROM dishes WHERE id = $1 AND (is_available = TRUE OR availability_status IN ('sold_out', 'out_of_stock'))",
+            [rawDishId],
+        );
 
     const dish = dishResult.rows.at(0);
     if (!dish) {
@@ -1910,7 +2175,9 @@ app.post("/api/dishes/:dishId/reviews", requireAuth, async (req, res) => {
     );
     const user = userResult.rows.at(0);
     if (!user) {
-      return res.status(404).json({ error: "Nie znaleziono konta użytkownika." });
+      return res
+          .status(404)
+          .json({ error: "Nie znaleziono konta użytkownika." });
     }
 
     // Sprawdzenie, czy użytkownik już ocenił to konkretne danie
@@ -2101,6 +2368,56 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
       });
     }
 
+    // 3b. Walidacja aktualnej dostępności potraw w bazie danych
+    const unavailableStatusLabels = {
+      sold_out: "Wyprzedane",
+      out_of_stock: "Brak w magazynie",
+    };
+
+    for (const item of items) {
+      const rawId = Number(item.dish_id ?? item.id);
+      const hasNumericId = Number.isInteger(rawId) && rawId !== 0;
+      const isKidsItem =
+          Boolean(item.is_kids_dish) || (hasNumericId && rawId < 0);
+      const dishLabel = item.dish_name || item.name || "wybrane danie";
+      const tableName = isKidsItem ? "child_dishes" : "dishes";
+
+      const dishCheckRes = hasNumericId
+          ? await pool.query(
+              `SELECT id, name, is_available, availability_status FROM ${tableName} WHERE id = $1 LIMIT 1`,
+              [Math.abs(rawId)],
+          )
+          : await pool.query(
+              `SELECT id, name, is_available, availability_status FROM ${tableName} WHERE LOWER(name) = LOWER($1) LIMIT 1`,
+              [String(dishLabel).trim()],
+          );
+
+      const dbDish = dishCheckRes.rows.at(0);
+      if (!dbDish) {
+        return res.status(409).json({
+          error: `Pozycja „${dishLabel}” nie jest już dostępna w menu. Usuń ją z koszyka, aby złożyć zamówienie.`,
+        });
+      }
+
+      const currentStatus = normalizeAvailabilityStatus(
+          dbDish.availability_status,
+          dbDish.is_available,
+      );
+
+      if (dbDish.is_available === false && currentStatus === "available") {
+        return res.status(409).json({
+          error: `Pozycja „${dbDish.name}” nie jest już dostępna w menu. Usuń ją z koszyka, aby złożyć zamówienie.`,
+        });
+      }
+
+      if (currentStatus !== "available") {
+        const reason = unavailableStatusLabels[currentStatus] || "Niedostępne";
+        return res.status(409).json({
+          error: `Pozycja „${dbDish.name}” jest obecnie niedostępna (${reason}). Usuń ją z koszyka, aby złożyć zamówienie.`,
+        });
+      }
+    }
+
     // 4. Bezpieczne przeliczenie kwoty i darmowa dostawa dla kateringu
     const parseSafeNumber = (val) => {
       if (typeof val === "number" && !Number.isNaN(val)) return val;
@@ -2172,9 +2489,12 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
       `;
 
       for (const item of items) {
-        const orderItemDishId = item.is_kids_dish
-            ? null
-            : item.dish_id || item.id;
+        const rawOrderDishId = Number(item.dish_id ?? item.id);
+        const orderItemDishId =
+            item.is_kids_dish ||
+            (Number.isInteger(rawOrderDishId) && rawOrderDishId < 0)
+                ? null
+                : item.dish_id || item.id;
         await client.query(itemQuery, [
           orderId,
           orderItemDishId,
@@ -2291,8 +2611,12 @@ app.get("/api/orders/my", requireAuth, async (req, res) => {
       );
       const requiredCancelMinutes = getRequiredPrepMinutes(totalPortions);
 
-      const [year, month, day] = String(order.scheduled_date).split("-").map(Number);
-      const [hours, minutes] = String(order.scheduled_time).split(":").map(Number);
+      const [year, month, day] = String(order.scheduled_date)
+          .split("-")
+          .map(Number);
+      const [hours, minutes] = String(order.scheduled_time)
+          .split(":")
+          .map(Number);
       const targetDateTime = new Date(year, month - 1, day, hours, minutes, 0);
       const cancelDeadline = new Date(
           targetDateTime.getTime() - requiredCancelMinutes * 60 * 1000,
@@ -2344,7 +2668,9 @@ app.patch("/api/orders/:id/cancel", requireAuth, async (req, res) => {
 
     const order = orderRes.rows.at(0);
     if (!order) {
-      return res.status(404).json({ error: "Nie znaleziono takiego zamówienia." });
+      return res
+          .status(404)
+          .json({ error: "Nie znaleziono takiego zamówienia." });
     }
 
     if (Number(order.user_id) !== Number(req.user.id)) {
@@ -2361,7 +2687,8 @@ app.patch("/api/orders/:id/cancel", requireAuth, async (req, res) => {
     }
     if (!["pending", "confirmed"].includes(currentStatus)) {
       return res.status(400).json({
-        error: "Nie można anulować zamówienia, które jest już w trakcie wydawania lub zakończone.",
+        error:
+            "Nie można anulować zamówienia, które jest już w trakcie wydawania lub zakończone.",
       });
     }
 
@@ -2375,8 +2702,12 @@ app.patch("/api/orders/:id/cancel", requireAuth, async (req, res) => {
     );
     const requiredCancelMinutes = getRequiredPrepMinutes(totalPortions);
 
-    const [year, month, day] = String(order.scheduled_date).split("-").map(Number);
-    const [hours, minutes] = String(order.scheduled_time).split(":").map(Number);
+    const [year, month, day] = String(order.scheduled_date)
+        .split("-")
+        .map(Number);
+    const [hours, minutes] = String(order.scheduled_time)
+        .split(":")
+        .map(Number);
     const targetDateTime = new Date(year, month - 1, day, hours, minutes, 0);
     const cancelDeadline = new Date(
         targetDateTime.getTime() - requiredCancelMinutes * 60 * 1000,

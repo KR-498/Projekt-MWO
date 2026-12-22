@@ -14,6 +14,22 @@ import {
 
 const API_URL = "http://localhost:4000";
 
+function getNormalizedAvailabilityStatus(dish) {
+  const raw = String(dish?.availability_status || "")
+      .trim()
+      .toLowerCase();
+  if (raw === "available" || raw === "sold_out" || raw === "out_of_stock") {
+    return raw;
+  }
+  return dish?.is_available === false ? "sold_out" : "available";
+}
+
+function getAvailabilityLabel(status) {
+  if (status === "sold_out") return "Wyprzedane";
+  if (status === "out_of_stock") return "Brak w magazynie";
+  return "Dostępne";
+}
+
 function parseNumericPrice(rawValue) {
   if (typeof rawValue === "number" && !Number.isNaN(rawValue)) {
     return rawValue;
@@ -52,10 +68,10 @@ export default function Menu() {
   const auth = useAuth();
   const currentUser = auth?.user || null;
   const token =
-    auth?.token ||
-    localStorage.getItem("restauracja_token") ||
-    localStorage.getItem("token") ||
-    localStorage.getItem("authToken");
+      auth?.token ||
+      localStorage.getItem("restauracja_token") ||
+      localStorage.getItem("token") ||
+      localStorage.getItem("authToken");
 
   const [selectedDish, setSelectedDish] = useState(null);
   const [quantity, setQuantity] = useState(1);
@@ -113,7 +129,7 @@ export default function Menu() {
     loadMenuAndReviews();
     window.addEventListener("dishes-updated", loadMenuAndReviews);
     return () =>
-      window.removeEventListener("dishes-updated", loadMenuAndReviews);
+        window.removeEventListener("dishes-updated", loadMenuAndReviews);
   }, [t]);
 
   const reviewStatsByDish = useMemo(() => {
@@ -141,8 +157,8 @@ export default function Menu() {
   }, [menuMode, childDishes, regularDishes]);
 
   const categories = useMemo(
-    () => ["Wszystkie", ...new Set(modeDishes.map((d) => d.category_name))],
-    [modeDishes],
+      () => ["Wszystkie", ...new Set(modeDishes.map((d) => d.category_name))],
+      [modeDishes],
   );
 
   const localeTag = i18n.language === "en" ? "en-GB" : "pl-PL";
@@ -150,9 +166,9 @@ export default function Menu() {
 
   const displayedDishes = useMemo(() => {
     const filtered =
-      activeCategory === "Wszystkie"
-        ? modeDishes
-        : modeDishes.filter((d) => d.category_name === activeCategory);
+        activeCategory === "Wszystkie"
+            ? modeDishes
+            : modeDishes.filter((d) => d.category_name === activeCategory);
 
     if (sortBy === "default") {
       return filtered;
@@ -166,28 +182,35 @@ export default function Menu() {
           return getEffectivePrice(b) - getEffectivePrice(a);
         case "rating-desc": {
           const avgA =
-            reviewStatsByDish[getReviewTargetId(a, menuMode)]?.average ?? -1;
+              reviewStatsByDish[getReviewTargetId(a, menuMode)]?.average ?? -1;
           const avgB =
-            reviewStatsByDish[getReviewTargetId(b, menuMode)]?.average ?? -1;
+              reviewStatsByDish[getReviewTargetId(b, menuMode)]?.average ?? -1;
           return avgB - avgA;
         }
         case "name-asc":
           return translateDishName(a.name).localeCompare(
-            translateDishName(b.name),
-            i18n.language === "en" ? "en" : "pl",
-            { sensitivity: "base" },
+              translateDishName(b.name),
+              i18n.language === "en" ? "en" : "pl",
+              { sensitivity: "base" },
           );
         case "name-desc":
           return translateDishName(b.name).localeCompare(
-            translateDishName(a.name),
-            i18n.language === "en" ? "en" : "pl",
-            { sensitivity: "base" },
+              translateDishName(a.name),
+              i18n.language === "en" ? "en" : "pl",
+              { sensitivity: "base" },
           );
         default:
           return 0;
       }
     });
-  }, [modeDishes, activeCategory, sortBy, reviewStatsByDish, menuMode, i18n.language]);
+  }, [
+    modeDishes,
+    activeCategory,
+    sortBy,
+    reviewStatsByDish,
+    menuMode,
+    i18n.language,
+  ]);
 
   const selectedReviewTargetId = useMemo(() => {
     if (!selectedDish) return null;
@@ -197,26 +220,31 @@ export default function Menu() {
   const selectedDishReviews = useMemo(() => {
     if (selectedReviewTargetId === null) return [];
     return allReviews.filter(
-      (rev) => Number(rev.dish_id) === Number(selectedReviewTargetId),
+        (rev) => Number(rev.dish_id) === Number(selectedReviewTargetId),
     );
   }, [allReviews, selectedReviewTargetId]);
 
   const userExistingReview = useMemo(() => {
     if (!selectedDish || !currentUser) return null;
     return (
-      selectedDishReviews.find(
-        (rev) =>
-          (currentUser.id && Number(rev.user_id) === Number(currentUser.id)) ||
-          (currentUser.email &&
-            String(rev.user_email || "").toLowerCase() ===
-              String(currentUser.email).toLowerCase()),
-      ) || null
+        selectedDishReviews.find(
+            (rev) =>
+                (currentUser.id && Number(rev.user_id) === Number(currentUser.id)) ||
+                (currentUser.email &&
+                    String(rev.user_email || "").toLowerCase() ===
+                    String(currentUser.email).toLowerCase()),
+        ) || null
     );
   }, [selectedDish, selectedDishReviews, currentUser]);
 
+  const selectedAvailabilityStatus = selectedDish
+      ? getNormalizedAvailabilityStatus(selectedDish)
+      : "available";
+  const isSelectedUnavailable = selectedAvailabilityStatus !== "available";
+
   const isAdmin =
-    currentUser?.role === "admin" &&
-    String(currentUser?.email || "").toLowerCase() === "admin@admin.com";
+      currentUser?.role === "admin" &&
+      String(currentUser?.email || "").toLowerCase() === "admin@admin.com";
 
   const handleSwitchMode = (nextMode) => {
     setMenuMode(nextMode);
@@ -234,6 +262,9 @@ export default function Menu() {
   };
 
   const handleConfirmOrder = () => {
+    if (!selectedDish) return;
+    if (getNormalizedAvailabilityStatus(selectedDish) !== "available") return;
+
     const isKids = (selectedDish._menuMode || menuMode) === "kids";
     const orderPayload = {
       dish_id: selectedDish.id,
@@ -267,18 +298,18 @@ export default function Menu() {
     try {
       setReviewSubmitting(true);
       const res = await fetch(
-        `${API_URL}/api/dishes/${selectedReviewTargetId}/reviews`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
+          `${API_URL}/api/dishes/${selectedReviewTargetId}/reviews`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              rating: Number(reviewRating),
+              comment: reviewComment.trim() || null,
+            }),
           },
-          body: JSON.stringify({
-            rating: Number(reviewRating),
-            comment: reviewComment.trim() || null,
-          }),
-        },
       );
 
       const data = await res.json();
@@ -324,420 +355,497 @@ export default function Menu() {
 
   if (loading) {
     return (
-      <div className="container section center">
-        <p>{t("menu.loading")}</p>
-      </div>
+        <div className="container section center">
+          <p>{t("menu.loading")}</p>
+        </div>
     );
   }
 
   if (error) {
     return (
-      <div className="container section center">
-        <p className="menu__error">
-          {t("common.errorPrefix")}: {error}
-        </p>
-      </div>
+        <div className="container section center">
+          <p className="menu__error">
+            {t("common.errorPrefix")}: {error}
+          </p>
+        </div>
     );
   }
 
   return (
-    <main className="section menu-page">
-      <div className="container">
-        <div className="menu-mode-bar">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={menuMode === "kids"}
-            aria-label={t("menu.switchAria")}
-            className={`menu-mode-switch ${menuMode === "kids" ? "is-kids" : "is-regular"}`}
-            onClick={() =>
-              handleSwitchMode(menuMode === "regular" ? "kids" : "regular")
-            }
-          >
-            <span className="menu-mode-switch__thumb" aria-hidden="true" />
-            <span
-              className={`menu-mode-switch__option ${menuMode === "regular" ? "is-active" : ""}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                handleSwitchMode("regular");
-              }}
+      <main className="section menu-page">
+        <div className="container">
+          <div className="menu-mode-bar">
+            <button
+                type="button"
+                role="switch"
+                aria-checked={menuMode === "kids"}
+                aria-label={t("menu.switchAria")}
+                className={`menu-mode-switch ${menuMode === "kids" ? "is-kids" : "is-regular"}`}
+                onClick={() =>
+                    handleSwitchMode(menuMode === "regular" ? "kids" : "regular")
+                }
             >
+              <span className="menu-mode-switch__thumb" aria-hidden="true" />
+              <span
+                  className={`menu-mode-switch__option ${menuMode === "regular" ? "is-active" : ""}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleSwitchMode("regular");
+                  }}
+              >
               {t("menu.regularMenu")}
             </span>
-            <span
-              className={`menu-mode-switch__option ${menuMode === "kids" ? "is-active" : ""}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                handleSwitchMode("kids");
-              }}
-            >
+              <span
+                  className={`menu-mode-switch__option ${menuMode === "kids" ? "is-active" : ""}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleSwitchMode("kids");
+                  }}
+              >
               {t("menu.kidsMenu")}
             </span>
-          </button>
-        </div>
-
-        <header className="center menu__header">
-          <p className="eyebrow">
-            {menuMode === "kids" ? t("menu.eyebrowKids") : t("menu.eyebrowRegular")}
-          </p>
-          <h2>
-            {menuMode === "kids" ? t("menu.titleKids") : t("menu.titleRegular")}
-          </h2>
-          <p className="menu__intro">
-            {menuMode === "kids" ? t("menu.introKids") : t("menu.introRegular")}
-          </p>
-        </header>
-
-        <div className="tabs">
-          {categories.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              className={`tab ${activeCategory === cat ? "is-active" : ""}`}
-              onClick={() => setActiveCategory(cat)}
-            >
-              {translateCategoryName(cat, t)}
             </button>
-          ))}
-        </div>
+          </div>
 
-        <div className="menu__controls">
-          <label htmlFor="menu-sort" className="menu__sort-label">
-            {t("menu.sortBy")}
-          </label>
-          <select
-            id="menu-sort"
-            className="menu__sort-select"
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value)}
-          >
-            <option value="default">{t("menu.sortDefault")}</option>
-            <option value="price-asc">{t("menu.sortPriceAsc")}</option>
-            <option value="price-desc">{t("menu.sortPriceDesc")}</option>
-            <option value="rating-desc">{t("menu.sortRatingDesc")}</option>
-            <option value="name-asc">{t("menu.sortNameAsc")}</option>
-            <option value="name-desc">{t("menu.sortNameDesc")}</option>
-          </select>
-        </div>
-
-        <div className="panel">
-          {displayedDishes.length === 0 ? (
-            <p className="center menu__empty-mode">{t("menu.emptySection")}</p>
-          ) : (
-            <ul className="dishes">
-              {displayedDishes.map((dish) => {
-                const stats = reviewStatsByDish[getReviewTargetId(dish, menuMode)];
-                const localizedName = translateDishName(dish.name);
-
-                return (
-                  <li
-                    key={dish.id}
-                    className="dish-card"
-                    onClick={() => handleOpenOrdering(dish)}
-                  >
-                    <img
-                      src={
-                        dish.image_url?.startsWith("/api/")
-                          ? `http://localhost:4000${dish.image_url}`
-                          : dish.image_url
-                      }
-                      alt={dish.name}
-                      className="dish-card__img" // w Ranking.jsx zostaw className="ranking-item__img"
-                    />
-                    <div>
-                      <div className="dish__row">
-                        <h3>{localizedName}</h3>
-                        <div className="dish__line"></div>
-                        <span className="price">
-                          {(() => {
-                          const regPrice = parseNumericPrice(dish.price);
-                          const effPrice = getEffectivePrice(dish);
-                          const hasPromo = effPrice > 0 && effPrice < regPrice;
-                          const discountPct = hasPromo ? Math.round(((regPrice - effPrice) / regPrice) * 100) : 0;
-
-                          return (
-                            <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "0.15rem" }}>
-                              {hasPromo ? (
-                                <>
-                                  <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
-                                    <del style={{ color: "var(--muted)", fontSize: "0.85rem" }}>
-                                      {regPrice.toFixed(2)} zł
-                                    </del>
-                                    <span className="price" style={{ color: "var(--burgundy)", fontWeight: 700 }}>
-                                      {effPrice.toFixed(2)} zł
-                                    </span>
-                                    <span
-                                      style={{
-                                        background: "var(--burgundy)",
-                                        color: "#fff",
-                                        fontSize: "0.68rem",
-                                        fontWeight: 600,
-                                        padding: "1px 6px",
-                                        borderRadius: "4px",
-                                      }}
-                                    >
-                                      -{discountPct}%
-                                    </span>
-                                  </div>
-                                  {dish.promo_expires_at && (
-                                    <small style={{ fontSize: "0.7rem", color: "var(--muted)" }}>
-                                      {t("menu.promoUntil", {
-                                        date: new Date(dish.promo_expires_at).toLocaleString(i18n.language === "en" ? "en-GB" : "pl-PL", {
-                                          day: "2-digit",
-                                          month: "2-digit",
-                                          hour: "2-digit",
-                                          minute: "2-digit",
-                                        }),
-                                      })}
-                                    </small>
-                                  )}
-                                </>
-                            ) : (
-                              <span className="price">{regPrice.toFixed(2)} zł</span>
-                            )}
-                          </div>
-                        );
-                      })()}
-
-                        </span>
-                      </div>
-                      <p>{translateDishDescription(dish.description)}</p>
-
-                      <div className="dish__meta">
-                        {dish.tag && (
-                          <span className="tag">{translateTag(dish.tag, t)}</span>
-                        )}
-                        <span
-                          className={`dish__rating-badge ${stats ? "has-reviews" : ""}`}
-                        >
-                          {stats
-                            ? `★ ${stats.average.toFixed(1)} (${stats.count})`
-                            : t("menu.noRatingsClick")}
-                        </span>
-                      </div>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      </div>
-
-      {/* INTERFEJS ZAMAWIANIA I OPINII (MODAL) */}
-      {selectedDish && (
-        <div
-          className="menu-modal-overlay"
-          onClick={() => setSelectedDish(null)}
-        >
-          <div
-            className="menu-modal-content menu-modal-content--wide"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              className="menu-modal-close"
-              aria-label={t("common.close")}
-              onClick={() => setSelectedDish(null)}
-            >
-              ×
-            </button>
-
-            <p className="eyebrow menu-modal__eyebrow">
-              {(selectedDish._menuMode || menuMode) === "kids"
-                ? t("menu.orderConfigKids")
-                : t("menu.orderConfig")}
+          <header className="center menu__header">
+            <p className="eyebrow">
+              {menuMode === "kids"
+                  ? t("menu.eyebrowKids")
+                  : t("menu.eyebrowRegular")}
             </p>
-            <h2 className="menu-modal__title">
-              {translateDishName(selectedDish.name)}
+            <h2>
+              {menuMode === "kids" ? t("menu.titleKids") : t("menu.titleRegular")}
             </h2>
-            <p className="price menu-modal__price">
-              {(getEffectivePrice(selectedDish) * quantity).toFixed(2)}{" "}
-              {currencyLabel}
+            <p className="menu__intro">
+              {menuMode === "kids" ? t("menu.introKids") : t("menu.introRegular")}
             </p>
+          </header>
 
-            <div className="menu-modal-form-group">
-              <label>{t("menu.portionsCount")}</label>
-              <div className="quantity-selector">
+          <div className="tabs">
+            {categories.map((cat) => (
                 <button
-                  type="button"
-                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                    key={cat}
+                    type="button"
+                    className={`tab ${activeCategory === cat ? "is-active" : ""}`}
+                    onClick={() => setActiveCategory(cat)}
                 >
-                  -
+                  {translateCategoryName(cat, t)}
                 </button>
-                <span>{quantity}</span>
-                <button type="button" onClick={() => setQuantity((q) => q + 1)}>
-                  +
-                </button>
-              </div>
-            </div>
+            ))}
+          </div>
 
-            <div className="menu-modal-form-group">
-              <label htmlFor="order-notes">{t("menu.chefNotesLabel")}</label>
-              <textarea
-                id="order-notes"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder={t("menu.chefNotesPlaceholder")}
-                rows={3}
-              />
-            </div>
-
-            <button
-              type="button"
-              className="menu-modal-submit-btn"
-              onClick={handleConfirmOrder}
+          <div className="menu__controls">
+            <label htmlFor="menu-sort" className="menu__sort-label">
+              {t("menu.sortBy")}
+            </label>
+            <select
+                id="menu-sort"
+                className="menu__sort-select"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
             >
-              {t("menu.addToOrder")}
-            </button>
+              <option value="default">{t("menu.sortDefault")}</option>
+              <option value="price-asc">{t("menu.sortPriceAsc")}</option>
+              <option value="price-desc">{t("menu.sortPriceDesc")}</option>
+              <option value="rating-desc">{t("menu.sortRatingDesc")}</option>
+              <option value="name-asc">{t("menu.sortNameAsc")}</option>
+              <option value="name-desc">{t("menu.sortNameDesc")}</option>
+            </select>
+          </div>
 
-            {/* SEKCJA OCEN I OPINII O POTRAWIE */}
-            <section className="menu-reviews">
-              <div className="menu-reviews__header">
-                <h4 className="menu-reviews__heading">
-                  {t("menu.customerReviews", {
-                    count: selectedDishReviews.length,
+          <div className="panel">
+            {displayedDishes.length === 0 ? (
+                <p className="center menu__empty-mode">{t("menu.emptySection")}</p>
+            ) : (
+                <ul className="dishes">
+                  {displayedDishes.map((dish) => {
+                    const stats =
+                        reviewStatsByDish[getReviewTargetId(dish, menuMode)];
+                    const localizedName = translateDishName(dish.name);
+                    const availabilityStatus =
+                        getNormalizedAvailabilityStatus(dish);
+                    const isUnavailable = availabilityStatus !== "available";
+
+                    return (
+                        <li
+                            key={dish.id}
+                            className={`dish-card ${isUnavailable ? `dish-card--unavailable is-${availabilityStatus}` : ""}`}
+                            onClick={() => handleOpenOrdering(dish)}
+                        >
+                          <img
+                              src={
+                                dish.image_url?.startsWith("/api/")
+                                    ? `http://localhost:4000${dish.image_url}`
+                                    : dish.image_url
+                              }
+                              alt={dish.name}
+                              className="dish-card__img" // w Ranking.jsx zostaw className="ranking-item__img"
+                          />
+                          <div>
+                            <div className="dish__row">
+                              <h3>{localizedName}</h3>
+                              <div className="dish__line"></div>
+                              <span className="price">
+                          {(() => {
+                            const regPrice = parseNumericPrice(dish.price);
+                            const effPrice = getEffectivePrice(dish);
+                            const hasPromo = effPrice > 0 && effPrice < regPrice;
+                            const discountPct = hasPromo
+                                ? Math.round(((regPrice - effPrice) / regPrice) * 100)
+                                : 0;
+
+                            return (
+                                <div
+                                    style={{
+                                      display: "flex",
+                                      flexDirection: "column",
+                                      alignItems: "flex-end",
+                                      gap: "0.15rem",
+                                    }}
+                                >
+                                  {hasPromo ? (
+                                      <>
+                                        <div
+                                            style={{
+                                              display: "flex",
+                                              alignItems: "center",
+                                              gap: "0.45rem",
+                                            }}
+                                        >
+                                          <del
+                                              style={{
+                                                color: "var(--muted)",
+                                                fontSize: "0.85rem",
+                                              }}
+                                          >
+                                            {regPrice.toFixed(2)} zł
+                                          </del>
+                                          <span
+                                              className="price"
+                                              style={{
+                                                color: "var(--burgundy)",
+                                                fontWeight: 700,
+                                              }}
+                                          >
+                                        {effPrice.toFixed(2)} zł
+                                      </span>
+                                          <span
+                                              style={{
+                                                background: "var(--burgundy)",
+                                                color: "#fff",
+                                                fontSize: "0.68rem",
+                                                fontWeight: 600,
+                                                padding: "1px 6px",
+                                                borderRadius: "4px",
+                                              }}
+                                          >
+                                        -{discountPct}%
+                                      </span>
+                                        </div>
+                                        {dish.promo_expires_at && (
+                                            <small
+                                                style={{
+                                                  fontSize: "0.7rem",
+                                                  color: "var(--muted)",
+                                                }}
+                                            >
+                                              {t("menu.promoUntil", {
+                                                date: new Date(
+                                                    dish.promo_expires_at,
+                                                ).toLocaleString(
+                                                    i18n.language === "en"
+                                                        ? "en-GB"
+                                                        : "pl-PL",
+                                                    {
+                                                      day: "2-digit",
+                                                      month: "2-digit",
+                                                      hour: "2-digit",
+                                                      minute: "2-digit",
+                                                    },
+                                                ),
+                                              })}
+                                            </small>
+                                        )}
+                                      </>
+                                  ) : (
+                                      <span className="price">
+                                    {regPrice.toFixed(2)} zł
+                                  </span>
+                                  )}
+                                </div>
+                            );
+                          })()}
+                        </span>
+                            </div>
+                            <p>{translateDishDescription(dish.description)}</p>
+
+                            <div className="dish__meta">
+                              {dish.tag && (
+                                  <span className="tag">
+                            {translateTag(dish.tag, t)}
+                          </span>
+                              )}
+                              {isUnavailable && (
+                                  <span
+                                      className={`dish__availability-badge dish__availability-badge--${availabilityStatus}`}
+                                  >
+                            {getAvailabilityLabel(availabilityStatus)}
+                          </span>
+                              )}
+                              <span
+                                  className={`dish__rating-badge ${stats ? "has-reviews" : ""}`}
+                              >
+                          {stats
+                              ? `★ ${stats.average.toFixed(1)} (${stats.count})`
+                              : t("menu.noRatingsClick")}
+                        </span>
+                            </div>
+                          </div>
+                        </li>
+                    );
                   })}
-                </h4>
-                <span className="menu-reviews__avg">
-                  {reviewStatsByDish[selectedReviewTargetId]
-                    ? t("menu.averageRating", {
-                        avg: reviewStatsByDish[
-                          selectedReviewTargetId
-                        ].average.toFixed(1),
-                      })
-                    : t("menu.noRatings")}
-                </span>
-              </div>
+                </ul>
+            )}
+          </div>
+        </div>
 
-              {token ? (
-                userExistingReview ? (
-                  <div className="menu-reviews__guest-box">
+        {/* INTERFEJS ZAMAWIANIA I OPINII (MODAL) */}
+        {selectedDish && (
+            <div
+                className="menu-modal-overlay"
+                onClick={() => setSelectedDish(null)}
+            >
+              <div
+                  className="menu-modal-content menu-modal-content--wide"
+                  onClick={(e) => e.stopPropagation()}
+              >
+                <button
+                    type="button"
+                    className="menu-modal-close"
+                    aria-label={t("common.close")}
+                    onClick={() => setSelectedDish(null)}
+                >
+                  ×
+                </button>
+
+                <p className="eyebrow menu-modal__eyebrow">
+                  {(selectedDish._menuMode || menuMode) === "kids"
+                      ? t("menu.orderConfigKids")
+                      : t("menu.orderConfig")}
+                </p>
+                <h2 className="menu-modal__title">
+                  {translateDishName(selectedDish.name)}
+                </h2>
+                <p className="price menu-modal__price">
+                  {(getEffectivePrice(selectedDish) * quantity).toFixed(2)}{" "}
+                  {currencyLabel}
+                </p>
+
+                {isSelectedUnavailable && (
+                    <div
+                        className={`menu-modal__availability-notice menu-modal__availability-notice--${selectedAvailabilityStatus}`}
+                    >
+                      <strong>
+                        {getAvailabilityLabel(selectedAvailabilityStatus)}
+                      </strong>
+                      {" — "}
+                      {selectedAvailabilityStatus === "sold_out"
+                          ? "To danie zostało wyprzedane i nie można go obecnie dodać do koszyka. Nadal możesz sprawdzić lub dodać opinię poniżej."
+                          : "Tego dania chwilowo brakuje w magazynie i nie można go dodać do koszyka. Nadal możesz sprawdzić lub dodać opinię poniżej."}
+                    </div>
+                )}
+
+                <div className="menu-modal-form-group">
+                  <label>{t("menu.portionsCount")}</label>
+                  <div className="quantity-selector">
+                    <button
+                        type="button"
+                        disabled={isSelectedUnavailable}
+                        onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                    >
+                      -
+                    </button>
+                    <span>{quantity}</span>
+                    <button
+                        type="button"
+                        disabled={isSelectedUnavailable}
+                        onClick={() => setQuantity((q) => q + 1)}
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+
+                <div className="menu-modal-form-group">
+                  <label htmlFor="order-notes">{t("menu.chefNotesLabel")}</label>
+                  <textarea
+                      id="order-notes"
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder={t("menu.chefNotesPlaceholder")}
+                      disabled={isSelectedUnavailable}
+                      rows={3}
+                  />
+                </div>
+
+                <button
+                    type="button"
+                    className={`menu-modal-submit-btn ${isSelectedUnavailable ? "is-disabled" : ""}`}
+                    disabled={isSelectedUnavailable}
+                    onClick={handleConfirmOrder}
+                >
+                  {isSelectedUnavailable
+                      ? `Niedostępne — ${getAvailabilityLabel(selectedAvailabilityStatus)}`
+                      : t("menu.addToOrder")}
+                </button>
+
+                {/* SEKCJA OCEN I OPINII O POTRAWIE */}
+                <section className="menu-reviews">
+                  <div className="menu-reviews__header">
+                    <h4 className="menu-reviews__heading">
+                      {t("menu.customerReviews", {
+                        count: selectedDishReviews.length,
+                      })}
+                    </h4>
+                    <span className="menu-reviews__avg">
+                  {reviewStatsByDish[selectedReviewTargetId]
+                      ? t("menu.averageRating", {
+                        avg: reviewStatsByDish[
+                            selectedReviewTargetId
+                            ].average.toFixed(1),
+                      })
+                      : t("menu.noRatings")}
+                </span>
+                  </div>
+
+                  {token ? (
+                      userExistingReview ? (
+                          <div className="menu-reviews__guest-box">
                     <span>
                       {t("menu.alreadyRated", {
                         rating: userExistingReview.rating,
                       })}
                     </span>
-                  </div>
-                ) : (
-                  <form
-                    onSubmit={handleAddReview}
-                    className="menu-reviews__form"
-                  >
-                    <label className="menu-reviews__label">
-                      {t("menu.yourRating")}
-                    </label>
-                    <div className="menu-reviews__stars">
-                      {[1, 2, 3, 4, 5].map((star) => (
-                        <button
-                          key={star}
-                          type="button"
-                          onClick={() => setReviewRating(star)}
-                          aria-label={t("menu.rateStarAria", { star })}
-                          className={`menu-reviews__star-btn ${
-                            star <= reviewRating ? "is-active" : ""
-                          }`}
-                        >
-                          ★
-                        </button>
-                      ))}
-                    </div>
+                          </div>
+                      ) : (
+                          <form
+                              onSubmit={handleAddReview}
+                              className="menu-reviews__form"
+                          >
+                            <label className="menu-reviews__label">
+                              {t("menu.yourRating")}
+                            </label>
+                            <div className="menu-reviews__stars">
+                              {[1, 2, 3, 4, 5].map((star) => (
+                                  <button
+                                      key={star}
+                                      type="button"
+                                      onClick={() => setReviewRating(star)}
+                                      aria-label={t("menu.rateStarAria", { star })}
+                                      className={`menu-reviews__star-btn ${
+                                          star <= reviewRating ? "is-active" : ""
+                                      }`}
+                                  >
+                                    ★
+                                  </button>
+                              ))}
+                            </div>
 
-                    <textarea
-                      value={reviewComment}
-                      onChange={(e) => setReviewComment(e.target.value)}
-                      placeholder={t("menu.reviewPlaceholder")}
-                      rows={2}
-                    />
+                            <textarea
+                                value={reviewComment}
+                                onChange={(e) => setReviewComment(e.target.value)}
+                                placeholder={t("menu.reviewPlaceholder")}
+                                rows={2}
+                            />
 
-                    <button
-                      type="submit"
-                      className="menu-reviews__submit-btn"
-                      disabled={reviewSubmitting}
-                    >
-                      {reviewSubmitting
-                        ? t("common.saving")
-                        : t("menu.submitReview")}
-                    </button>
-                  </form>
-                )
-              ) : (
-                <div className="menu-reviews__guest-box">
-                  {typeof auth?.setIsAuthModalOpen === "function" ? (
-                    <button
-                      type="button"
-                      className="menu-reviews__login-link"
-                      onClick={() => {
-                        setSelectedDish(null);
-                        auth.setIsAuthModalOpen(true);
-                      }}
-                    >
-                      {t("menu.loginToReview")}
-                    </button>
+                            <button
+                                type="submit"
+                                className="menu-reviews__submit-btn"
+                                disabled={reviewSubmitting}
+                            >
+                              {reviewSubmitting
+                                  ? t("common.saving")
+                                  : t("menu.submitReview")}
+                            </button>
+                          </form>
+                      )
                   ) : (
-                    <span>{t("menu.loginToReview")}</span>
+                      <div className="menu-reviews__guest-box">
+                        {typeof auth?.setIsAuthModalOpen === "function" ? (
+                            <button
+                                type="button"
+                                className="menu-reviews__login-link"
+                                onClick={() => {
+                                  setSelectedDish(null);
+                                  auth.setIsAuthModalOpen(true);
+                                }}
+                            >
+                              {t("menu.loginToReview")}
+                            </button>
+                        ) : (
+                            <span>{t("menu.loginToReview")}</span>
+                        )}
+                      </div>
                   )}
-                </div>
-              )}
 
-              {reviewError && (
-                <p className="menu-reviews__error">{reviewError}</p>
-              )}
-              {reviewSuccess && (
-                <p className="menu-reviews__success">{reviewSuccess}</p>
-              )}
+                  {reviewError && (
+                      <p className="menu-reviews__error">{reviewError}</p>
+                  )}
+                  {reviewSuccess && (
+                      <p className="menu-reviews__success">{reviewSuccess}</p>
+                  )}
 
-              {selectedDishReviews.length === 0 ? (
-                <p className="menu-reviews__empty">{t("menu.noReviewsYet")}</p>
-              ) : (
-                <ul className="menu-reviews__list">
-                  {selectedDishReviews.map((rev) => (
-                    <li key={rev.id} className="menu-reviews__item">
-                      <div className="menu-reviews__item-top">
-                        <div>
-                          <strong className="menu-reviews__author">
-                            {rev.user_name}
-                          </strong>
-                          <span className="menu-reviews__email">
+                  {selectedDishReviews.length === 0 ? (
+                      <p className="menu-reviews__empty">{t("menu.noReviewsYet")}</p>
+                  ) : (
+                      <ul className="menu-reviews__list">
+                        {selectedDishReviews.map((rev) => (
+                            <li key={rev.id} className="menu-reviews__item">
+                              <div className="menu-reviews__item-top">
+                                <div>
+                                  <strong className="menu-reviews__author">
+                                    {rev.user_name}
+                                  </strong>
+                                  <span className="menu-reviews__email">
                             ({rev.user_email})
                           </span>
-                        </div>
-                        <span className="menu-reviews__item-stars">
+                                </div>
+                                <span className="menu-reviews__item-stars">
                           {"★".repeat(rev.rating)}
-                          {"☆".repeat(5 - rev.rating)}
+                                  {"☆".repeat(5 - rev.rating)}
                         </span>
-                      </div>
+                              </div>
 
-                      <div className="menu-reviews__date">
-                        {new Date(rev.created_at).toLocaleString(localeTag, {
-                          dateStyle: "short",
-                          timeStyle: "short",
-                        })}
-                      </div>
+                              <div className="menu-reviews__date">
+                                {new Date(rev.created_at).toLocaleString(localeTag, {
+                                  dateStyle: "short",
+                                  timeStyle: "short",
+                                })}
+                              </div>
 
-                      {rev.comment && (
-                        <p className="menu-reviews__comment">
-                          {translateReviewComment(rev.comment)}
-                        </p>
-                      )}
+                              {rev.comment && (
+                                  <p className="menu-reviews__comment">
+                                    {translateReviewComment(rev.comment)}
+                                  </p>
+                              )}
 
-                      {isAdmin && (
-                        <button
-                          type="button"
-                          className="menu-reviews__delete-btn"
-                          onClick={() => handleDeleteReview(rev.id)}
-                        >
-                          {t("menu.deleteReview")}
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          </div>
-        </div>
-      )}
-    </main>
+                              {isAdmin && (
+                                  <button
+                                      type="button"
+                                      className="menu-reviews__delete-btn"
+                                      onClick={() => handleDeleteReview(rev.id)}
+                                  >
+                                    {t("menu.deleteReview")}
+                                  </button>
+                              )}
+                            </li>
+                        ))}
+                      </ul>
+                  )}
+                </section>
+              </div>
+            </div>
+        )}
+      </main>
   );
 }
