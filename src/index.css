@@ -665,7 +665,7 @@ h2 {
 
 .find__img {
   min-height: 320px;
-  background: url("https://unsplash.com") center/cover #7a6a4a; /* TODO: podmień na bezpośredni link do zdjęcia lub plik z res/ */
+  background: url("https://unsplash.com") center/cover #7a6a4a;
 }
 
 .find__text {
