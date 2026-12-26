@@ -3879,3 +3879,65 @@ body.subpage .opening-status-pill {
   font-weight: 400;
   text-transform: none;
 }
+
+/* ==========================================================================
+   DYMEK AUTOMATYCZNEGO TRYBU CIEMNEGO PO 19:00 + SUGESTIA REZERWACJI
+   ========================================================================== */
+.auto-dark-toast {
+  align-items: flex-start;
+  max-width: 430px;
+}
+
+.auto-dark-toast__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.auto-dark-toast__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.auto-dark-toast__btn {
+  padding: 0.42rem 0.85rem;
+  border-radius: 5px;
+  font-family: var(--sans);
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.auto-dark-toast__btn--primary {
+  background: var(--burgundy);
+  color: #ffffff;
+  border: 1px solid var(--burgundy);
+}
+
+.auto-dark-toast__btn--primary:hover {
+  background: var(--wine-dark);
+  border-color: var(--wine-dark);
+}
+
+.auto-dark-toast__btn--ghost {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+.auto-dark-toast__btn--ghost:hover {
+  border-color: var(--burgundy-text);
+  color: var(--burgundy-text);
+}
+
+@media (max-width: 560px) {
+  .auto-dark-toast {
+    max-width: none;
+  }
+}

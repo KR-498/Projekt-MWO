@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { getOpeningHoursForDate } from "./openingHoursUtils";
 import PhonePrefixSelect from "./PhonePrefixSelect";
@@ -15,8 +16,8 @@ function getTodayDateString() {
 function isDateTimeInPast(dateStr, timeStr) {
   const [year, month, day] = String(dateStr).split("-").map(Number);
   const [hours, minutes] = String(timeStr || "00:00")
-    .split(":")
-    .map(Number);
+      .split(":")
+      .map(Number);
   const target = new Date(year, month - 1, day, hours || 0, minutes || 0, 0);
   return target < new Date();
 }
@@ -28,7 +29,13 @@ function timeToMinutes(timeStr) {
 
 export default function Reservation() {
   const { t, i18n } = useTranslation();
-  const [selectedDate, setSelectedDate] = useState("");
+  const location = useLocation();
+  const [selectedDate, setSelectedDate] = useState(
+      location.state?.suggestedDate || "",
+  );
+  const [selectedTime, setSelectedTime] = useState(
+      location.state?.suggestedTime || "",
+  );
   const [phonePrefix, setPhonePrefix] = useState("+48");
   const [customPrefix, setCustomPrefix] = useState("+");
   const [phone, setPhone] = useState("");
@@ -43,33 +50,42 @@ export default function Reservation() {
   const [hoursLoaded, setHoursLoaded] = useState(false);
 
   useEffect(() => {
+    if (location.state?.suggestedDate) {
+      setSelectedDate(location.state.suggestedDate);
+    }
+    if (location.state?.suggestedTime) {
+      setSelectedTime(location.state.suggestedTime);
+    }
+  }, [location.state]);
+
+  useEffect(() => {
     const fetchHours = () => {
       fetch("http://localhost:4000/api/opening-hours")
-        .then((res) => (res.ok ? res.json() : []))
-        .then((data) => {
-          if (Array.isArray(data)) {
-            setOpeningHoursRows(data);
-          }
-        })
-        .catch((err) => {
-          console.error("Błąd pobierania godzin otwarcia:", err);
-        })
-        .finally(() => {
-          setHoursLoaded(true);
-        });
+          .then((res) => (res.ok ? res.json() : []))
+          .then((data) => {
+            if (Array.isArray(data)) {
+              setOpeningHoursRows(data);
+            }
+          })
+          .catch((err) => {
+            console.error("Błąd pobierania godzin otwarcia:", err);
+          })
+          .finally(() => {
+            setHoursLoaded(true);
+          });
     };
 
     fetchHours();
     window.addEventListener("opening-hours-updated", fetchHours);
     return () =>
-      window.removeEventListener("opening-hours-updated", fetchHours);
+        window.removeEventListener("opening-hours-updated", fetchHours);
   }, []);
 
   const todayStr = getTodayDateString();
   const openingHours = getOpeningHoursForDate(
-    selectedDate,
-    openingHoursRows,
-    hoursLoaded,
+      selectedDate,
+      openingHoursRows,
+      hoursLoaded,
   );
 
   const handleDateChange = (e) => {
@@ -82,9 +98,9 @@ export default function Reservation() {
     }
 
     const hours = getOpeningHoursForDate(
-      newDate,
-      openingHoursRows,
-      hoursLoaded,
+        newDate,
+        openingHoursRows,
+        hoursLoaded,
     );
     if (hours.closed) {
       setError(t("reservation.errClosedDayChooseOther"));
@@ -131,9 +147,9 @@ export default function Reservation() {
 
     if (hoursLoaded) {
       const hours = getOpeningHoursForDate(
-        dateVal,
-        openingHoursRows,
-        hoursLoaded,
+          dateVal,
+          openingHoursRows,
+          hoursLoaded,
       );
       if (hours.closed) {
         setError(t("reservation.errClosedDay"));
@@ -142,14 +158,14 @@ export default function Reservation() {
 
       const reqMinutes = timeToMinutes(timeVal);
       if (
-        reqMinutes < timeToMinutes(hours.open) ||
-        reqMinutes > timeToMinutes(hours.close)
+          reqMinutes < timeToMinutes(hours.open) ||
+          reqMinutes > timeToMinutes(hours.close)
       ) {
         setError(
-          t("reservation.errOutsideHours", {
-            open: hours.open,
-            close: hours.close,
-          }),
+            t("reservation.errOutsideHours", {
+              open: hours.open,
+              close: hours.close,
+            }),
         );
         return;
       }
@@ -158,15 +174,15 @@ export default function Reservation() {
     setIsSubmitting(true);
 
     const activePrefix =
-      phonePrefix === "other"
-        ? customPrefix.trim().startsWith("+")
-          ? customPrefix.trim()
-          : `+${customPrefix.trim()}`
-        : phonePrefix;
+        phonePrefix === "other"
+            ? customPrefix.trim().startsWith("+")
+                ? customPrefix.trim()
+                : `+${customPrefix.trim()}`
+            : phonePrefix;
     const rawPhone = String(formData.get("phone") || "").trim();
     const fullPhone = rawPhone.startsWith("+")
-      ? rawPhone
-      : `${activePrefix} ${rawPhone}`;
+        ? rawPhone
+        : `${activePrefix} ${rawPhone}`;
 
     const payload = {
       name: formData.get("name"),
@@ -194,7 +210,7 @@ export default function Reservation() {
 
       const tableNum = data.reservation?.table_number ?? null;
       const emailConfirmed =
-        data.reservation?.email || String(payload.email || "");
+          data.reservation?.email || String(payload.email || "");
 
       setAssignedTable(tableNum);
       setConfirmedEmail(emailConfirmed);
@@ -212,6 +228,7 @@ export default function Reservation() {
       setIsSubmitted(true);
       form.reset();
       setSelectedDate("");
+      setSelectedTime("");
       setPhonePrefix("+48");
       setCustomPrefix("+");
       setPhone("");
@@ -227,9 +244,9 @@ export default function Reservation() {
     setIsGeneratingPdf(true);
     try {
       await downloadReservationPdf(
-        lastReservation,
-        t,
-        i18n.language === "en" ? "en" : "pl",
+          lastReservation,
+          t,
+          i18n.language === "en" ? "en" : "pl",
       );
     } catch (err) {
       console.error("Błąd generowania PDF:", err);
@@ -240,211 +257,213 @@ export default function Reservation() {
   };
 
   return (
-    <main>
-      <section className="section reservation" id="rezerwacja">
-        <div className="container reservation__grid">
-          <div className="reservation__intro">
-            <p className="eyebrow">{t("reservation.eyebrow")}</p>
-            <h2>{t("reservation.title")}</h2>
-            <p>{t("reservation.barNote")}</p>
-            <p className="questions">
-              {t("reservation.questions")}{" "}
-              <a href="tel:+15035550182">(503) 555-0182</a>
-            </p>
-          </div>
-
-          <form className="form" id="reservation-form" onSubmit={handleSubmit}>
-            <div className="field">
-              <label htmlFor="name">{t("reservation.nameLabel")}</label>
-              <input
-                type="text"
-                id="name"
-                name="name"
-                placeholder={t("reservation.namePlaceholder")}
-                autoComplete="name"
-                minLength={3}
-                required
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="email">{t("reservation.emailLabel")}</label>
-              <input
-                type="email"
-                id="email"
-                name="email"
-                placeholder={t("reservation.emailPlaceholder")}
-                autoComplete="email"
-                required
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="phone">{t("reservation.phoneLabel")}</label>
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns:
-                    phonePrefix === "other" ? "130px 90px 1fr" : "130px 1fr",
-                  gap: "1rem",
-                  alignItems: "end",
-                }}
-              >
-                <PhonePrefixSelect
-                  id="phone-prefix"
-                  name="phone_prefix"
-                  value={phonePrefix}
-                  onChange={setPhonePrefix}
-                  variant="underline"
-                  showCountryCode
-                />
-                {phonePrefix === "other" && (
-                  <input
-                    type="text"
-                    name="custom_prefix"
-                    value={customPrefix}
-                    onChange={handleCustomPrefixChange}
-                    placeholder="+..."
-                    maxLength={4}
-                    pattern="\+\d{1,3}"
-                    title={t("common.prefixTitle")}
-                    aria-label={t("common.customCountryPrefix")}
-                    required
-                  />
-                )}
-                <input
-                  type="tel"
-                  id="phone"
-                  name="phone"
-                  value={phone}
-                  onChange={handlePhoneChange}
-                  placeholder="600 700 800"
-                  autoComplete="tel-national"
-                  maxLength={11}
-                  pattern="[\d\s()\-]{6,15}"
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="field-row">
-              <div className="field">
-                <label htmlFor="date">{t("reservation.dateLabel")}</label>
-                <input
-                  type="date"
-                  id="date"
-                  name="date"
-                  min={todayStr}
-                  value={selectedDate}
-                  onChange={handleDateChange}
-                  required
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="time">
-                  {t("reservation.timeLabel")}
-                  {selectedDate && !openingHours.closed && openingHours.open
-                    ? ` (${openingHours.open}–${openingHours.close})`
-                    : ""}
-                </label>
-                <input
-                  type="time"
-                  id="time"
-                  name="time"
-                  min={openingHours.open || undefined}
-                  max={openingHours.close || undefined}
-                  step={60}
-                  disabled={openingHours.closed}
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="field">
-              <label htmlFor="guests">{t("reservation.guestsLabel")}</label>
-              <select id="guests" name="guests" required defaultValue="2">
-                <option value="1">{t("reservation.guest1")}</option>
-                <option value="2">{t("reservation.guest2")}</option>
-                <option value="3">{t("reservation.guest3")}</option>
-                <option value="4">{t("reservation.guest4")}</option>
-                <option value="5">{t("reservation.guest5")}</option>
-                <option value="6">{t("reservation.guest6")}</option>
-              </select>
-            </div>
-
-            <button
-              type="submit"
-              className="btn btn--dark"
-              disabled={isSubmitting || openingHours.closed}
-            >
-              {isSubmitting
-                ? t("reservation.submitting")
-                : t("reservation.submit")}{" "}
-              <span aria-hidden="true">→</span>
-            </button>
-
-            <p className="form__note">{t("reservation.largeGroupNote")}</p>
-
-            {error && (
-              <p className="error" role="alert" style={{ marginTop: "1rem" }}>
-                {error}
+      <main>
+        <section className="section reservation" id="rezerwacja">
+          <div className="container reservation__grid">
+            <div className="reservation__intro">
+              <p className="eyebrow">{t("reservation.eyebrow")}</p>
+              <h2>{t("reservation.title")}</h2>
+              <p>{t("reservation.barNote")}</p>
+              <p className="questions">
+                {t("reservation.questions")}{" "}
+                <a href="tel:+15035550182">(503) 555-0182</a>
               </p>
-            )}
+            </div>
 
-            {isSubmitted && (
-              <div
-                className="success reservation-confirmation"
-                id="potwierdzenie"
-                role="status"
-              >
-                <p className="reservation-confirmation__text">
-                  {t("reservation.successAccepted")}
-                  {assignedTable
-                    ? t("reservation.successTable", { table: assignedTable })
-                    : "."}
-                  {confirmedEmail && (
-                    <>
-                      {" "}
-                      {t("reservation.successEmailSent")}{" "}
-                      <strong>{confirmedEmail}</strong>.
-                    </>
-                  )}
-                </p>
-
-                {lastReservation && (
-                  <button
-                    type="button"
-                    className="reservation-pdf-btn"
-                    onClick={handleDownloadPdf}
-                    disabled={isGeneratingPdf}
-                  >
-                    <svg
-                      viewBox="0 0 24 24"
-                      width="16"
-                      height="16"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                      <polyline points="7 10 12 15 17 10" />
-                      <line x1="12" y1="15" x2="12" y2="3" />
-                    </svg>
-                    <span>
-                      {isGeneratingPdf
-                        ? t("reservation.downloadingPdf")
-                        : t("reservation.downloadPdfBtn")}
-                    </span>
-                  </button>
-                )}
+            <form className="form" id="reservation-form" onSubmit={handleSubmit}>
+              <div className="field">
+                <label htmlFor="name">{t("reservation.nameLabel")}</label>
+                <input
+                    type="text"
+                    id="name"
+                    name="name"
+                    placeholder={t("reservation.namePlaceholder")}
+                    autoComplete="name"
+                    minLength={3}
+                    required
+                />
               </div>
-            )}
-          </form>
-        </div>
-      </section>
-    </main>
+
+              <div className="field">
+                <label htmlFor="email">{t("reservation.emailLabel")}</label>
+                <input
+                    type="email"
+                    id="email"
+                    name="email"
+                    placeholder={t("reservation.emailPlaceholder")}
+                    autoComplete="email"
+                    required
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="phone">{t("reservation.phoneLabel")}</label>
+                <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns:
+                          phonePrefix === "other" ? "130px 90px 1fr" : "130px 1fr",
+                      gap: "1rem",
+                      alignItems: "end",
+                    }}
+                >
+                  <PhonePrefixSelect
+                      id="phone-prefix"
+                      name="phone_prefix"
+                      value={phonePrefix}
+                      onChange={setPhonePrefix}
+                      variant="underline"
+                      showCountryCode
+                  />
+                  {phonePrefix === "other" && (
+                      <input
+                          type="text"
+                          name="custom_prefix"
+                          value={customPrefix}
+                          onChange={handleCustomPrefixChange}
+                          placeholder="+..."
+                          maxLength={4}
+                          pattern="\+\d{1,3}"
+                          title={t("common.prefixTitle")}
+                          aria-label={t("common.customCountryPrefix")}
+                          required
+                      />
+                  )}
+                  <input
+                      type="tel"
+                      id="phone"
+                      name="phone"
+                      value={phone}
+                      onChange={handlePhoneChange}
+                      placeholder="600 700 800"
+                      autoComplete="tel-national"
+                      maxLength={11}
+                      pattern="[\d\s()\-]{6,15}"
+                      required
+                  />
+                </div>
+              </div>
+
+              <div className="field-row">
+                <div className="field">
+                  <label htmlFor="date">{t("reservation.dateLabel")}</label>
+                  <input
+                      type="date"
+                      id="date"
+                      name="date"
+                      min={todayStr}
+                      value={selectedDate}
+                      onChange={handleDateChange}
+                      required
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="time">
+                    {t("reservation.timeLabel")}
+                    {selectedDate && !openingHours.closed && openingHours.open
+                        ? ` (${openingHours.open}–${openingHours.close})`
+                        : ""}
+                  </label>
+                  <input
+                      type="time"
+                      id="time"
+                      name="time"
+                      min={openingHours.open || undefined}
+                      max={openingHours.close || undefined}
+                      step={60}
+                      value={selectedTime}
+                      onChange={(e) => setSelectedTime(e.target.value)}
+                      disabled={openingHours.closed}
+                      required
+                  />
+                </div>
+              </div>
+
+              <div className="field">
+                <label htmlFor="guests">{t("reservation.guestsLabel")}</label>
+                <select id="guests" name="guests" required defaultValue="2">
+                  <option value="1">{t("reservation.guest1")}</option>
+                  <option value="2">{t("reservation.guest2")}</option>
+                  <option value="3">{t("reservation.guest3")}</option>
+                  <option value="4">{t("reservation.guest4")}</option>
+                  <option value="5">{t("reservation.guest5")}</option>
+                  <option value="6">{t("reservation.guest6")}</option>
+                </select>
+              </div>
+
+              <button
+                  type="submit"
+                  className="btn btn--dark"
+                  disabled={isSubmitting || openingHours.closed}
+              >
+                {isSubmitting
+                    ? t("reservation.submitting")
+                    : t("reservation.submit")}{" "}
+                <span aria-hidden="true">→</span>
+              </button>
+
+              <p className="form__note">{t("reservation.largeGroupNote")}</p>
+
+              {error && (
+                  <p className="error" role="alert" style={{ marginTop: "1rem" }}>
+                    {error}
+                  </p>
+              )}
+
+              {isSubmitted && (
+                  <div
+                      className="success reservation-confirmation"
+                      id="potwierdzenie"
+                      role="status"
+                  >
+                    <p className="reservation-confirmation__text">
+                      {t("reservation.successAccepted")}
+                      {assignedTable
+                          ? t("reservation.successTable", { table: assignedTable })
+                          : "."}
+                      {confirmedEmail && (
+                          <>
+                            {" "}
+                            {t("reservation.successEmailSent")}{" "}
+                            <strong>{confirmedEmail}</strong>.
+                          </>
+                      )}
+                    </p>
+
+                    {lastReservation && (
+                        <button
+                            type="button"
+                            className="reservation-pdf-btn"
+                            onClick={handleDownloadPdf}
+                            disabled={isGeneratingPdf}
+                        >
+                          <svg
+                              viewBox="0 0 24 24"
+                              width="16"
+                              height="16"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                          >
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                            <polyline points="7 10 12 15 17 10" />
+                            <line x1="12" y1="15" x2="12" y2="3" />
+                          </svg>
+                          <span>
+                      {isGeneratingPdf
+                          ? t("reservation.downloadingPdf")
+                          : t("reservation.downloadPdfBtn")}
+                    </span>
+                        </button>
+                    )}
+                  </div>
+              )}
+            </form>
+          </div>
+        </section>
+      </main>
   );
 }
