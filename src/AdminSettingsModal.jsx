@@ -1738,6 +1738,291 @@ function DiscountsManagerTab({ token, onClose }) {
   );
 }
 
+
+// --- NOWY KOD START: Zakładka zarządzania kodami rabatowymi ---
+function PromoCodesManagerTab({ token, onClose }) {
+  const { t } = useTranslation();
+  const [promoCodes, setPromoCodes] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [code, setCode] = useState("");
+  const [discountType, setDiscountType] = useState("percent");
+  const [discountValue, setDiscountValue] = useState("10");
+  const [submitting, setSubmitting] = useState(false);
+  const [togglingId, setTogglingId] = useState(null);
+  // --- NOWY KOD START: Usuwanie nieaktywnego kodu ---
+  const [deletingId, setDeletingId] = useState(null);
+
+  const handleDeleteCode = async (promoItem) => {
+    if (promoItem.is_active) return;
+    setError(null);
+    setSuccessMsg(null);
+    setDeletingId(promoItem.id);
+
+    try {
+      const res = await fetch(`${API_URL}/api/admin/promo-codes/${promoItem.id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      await parseJsonResponse(res, t);
+      setPromoCodes((prev) => prev.filter((item) => item.id !== promoItem.id));
+      setSuccessMsg(t("adminPromo.deletedSuccess", { code: promoItem.code }));
+    } catch (err) {
+      setError(err.message || t("adminPromo.deleteError"));
+    } finally {
+      setDeletingId(null);
+    }
+  };
+  // --- NOWY KOD KONIEC ---
+
+  const [error, setError] = useState(null);
+  const [successMsg, setSuccessMsg] = useState(null);
+
+  const fetchPromoCodes = async () => {
+    try {
+      const res = await fetch(`${API_URL}/api/admin/promo-codes`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await parseJsonResponse(res, t);
+      setPromoCodes(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setError(err.message || t("common.serverError"));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchPromoCodes();
+  }, []);
+
+  const handleCreateCode = async (e) => {
+    e.preventDefault();
+    setError(null);
+    setSuccessMsg(null);
+    setSubmitting(true);
+
+    try {
+      const res = await fetch(`${API_URL}/api/admin/promo-codes`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          code: code.trim().toUpperCase(),
+          discountType,
+          discountValue,
+        }),
+      });
+      const data = await parseJsonResponse(res, t);
+      if (data.promoCode) {
+        setPromoCodes((prev) => [data.promoCode, ...prev]);
+      }
+      setCode("");
+      setDiscountValue(discountType === "percent" ? "10" : "20");
+      setSuccessMsg(data.message || t("adminPromo.createdSuccess"));
+    } catch (err) {
+      setError(err.message || t("adminPromo.createError"));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleToggleCode = async (promoId) => {
+    setError(null);
+    setSuccessMsg(null);
+    setTogglingId(promoId);
+
+    try {
+      const res = await fetch(`${API_URL}/api/admin/promo-codes/${promoId}/toggle`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await parseJsonResponse(res, t);
+      if (data.promoCode) {
+        setPromoCodes((prev) =>
+          prev.map((item) => (item.id === promoId ? data.promoCode : item))
+        );
+      }
+            if (data.promoCode) {
+        setSuccessMsg(
+          t(
+            data.promoCode.is_active
+              ? "adminPromo.activatedSuccess"
+              : "adminPromo.deactivatedSuccess",
+            { code: data.promoCode.code }
+          )
+        );
+      }
+
+    } catch (err) {
+      setError(err.message || t("adminPromo.toggleError"));
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
+  if (loading) {
+    return (
+      <p className="admin-settings-modal__loading">
+        {t("adminPromo.loading")}
+      </p>
+    );
+  }
+
+return (
+    <div className="admin-settings-form">
+      <form onSubmit={handleCreateCode} className="admin-dishes__add-box">
+        <h3 className="admin-dishes__section-title">{t("adminPromo.addSection")}</h3>
+
+        <div className="admin-dishes__grid-2">
+          <div className="cart-planning__group">
+            <label htmlFor="promo-code-input">{t("adminPromo.codeLabel")}</label>
+            <input
+              id="promo-code-input"
+              type="text"
+              placeholder={t("adminPromo.codePlaceholder")}
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              maxLength={30}
+              required
+            />
+          </div>
+
+          <div className="cart-planning__group">
+            <label htmlFor="promo-code-type">{t("adminPromo.typeLabel")}</label>
+            <select
+              id="promo-code-type"
+              value={discountType}
+              onChange={(e) => {
+                const next = e.target.value;
+                setDiscountType(next);
+                setDiscountValue(next === "percent" ? "10" : "20");
+              }}
+            >
+              <option value="percent">{t("adminPromo.typePercent")}</option>
+              <option value="fixed">{t("adminPromo.typeFixed")}</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="cart-planning__group" style={{ marginBottom: "0.75rem" }}>
+          <label htmlFor="promo-code-val">
+            {discountType === "percent" ? t("adminPromo.valuePercentLabel") : t("adminPromo.valueFixedLabel")}
+          </label>
+          <input
+            id="promo-code-val"
+            type="number"
+            step={discountType === "percent" ? "1" : "0.01"}
+            min="1"
+            max={discountType === "percent" ? "90" : undefined}
+            value={discountValue}
+            onChange={(e) => setDiscountValue(e.target.value)}
+            required
+          />
+        </div>
+
+        <button
+          type="submit"
+          className="cart-sidebar__submit-btn admin-dishes__add-btn"
+          disabled={submitting}
+        >
+          {submitting ? t("adminPromo.savingBtn") : t("adminPromo.createBtn")}
+        </button>
+      </form>
+
+      {error && <p className="cart-planning__error">{error}</p>}
+      {successMsg && <p className="admin-settings-modal__success">{successMsg}</p>}
+
+      <h3 className="admin-dishes__section-title" style={{ marginTop: "1.25rem" }}>
+        {t("adminPromo.listTitle", { count: promoCodes.length })}
+      </h3>
+
+      {promoCodes.length === 0 ? (
+        <p style={{ fontSize: "0.85rem", color: "var(--muted)" }}>
+          {t("adminPromo.emptyList")}
+        </p>
+      ) : (
+        <div className="admin-hours-list" style={{ maxHeight: "220px", overflowY: "auto" }}>
+          {promoCodes.map((item) => (
+            <div
+              key={item.id}
+              className={`admin-hours-row ${item.is_active ? "" : "is-closed"}`}
+              style={{ padding: "0.55rem 0.75rem" }}
+            >
+              <div>
+                <strong style={{ letterSpacing: "0.04em", marginRight: "0.5rem" }}>
+                  {item.code}
+                </strong>
+                <span style={{ fontSize: "0.84rem", color: "var(--burgundy)", fontWeight: 600 }}>
+                  {item.discount_type === "percent"
+                    ? `-${Number(item.discount_value)}%`
+                    : `-${Number(item.discount_value).toFixed(2)} zł`}
+                </span>
+                <span
+                  style={{
+                    marginLeft: "0.6rem",
+                    fontSize: "0.75rem",
+                    color: item.is_active ? "#2e7d32" : "var(--muted)",
+                  }}
+                >
+                  ({item.is_active ? t("adminPromo.statusActive") : t("adminPromo.statusInactive")})
+                </span>
+              </div>
+
+              <div style={{ display: "flex", gap: "0.4rem", alignItems: "center" }}>
+                <button
+                  type="button"
+                  className="admin-settings-modal__cancel"
+                  style={{ padding: "0.3rem 0.7rem", fontSize: "0.76rem" }}
+                  disabled={togglingId === item.id || deletingId === item.id}
+                  onClick={() => handleToggleCode(item.id)}
+                >
+                  {togglingId === item.id
+                    ? "..."
+                    : item.is_active
+                    ? t("adminPromo.deactivateBtn")
+                    : t("adminPromo.activateBtn")}
+                </button>
+
+                {!item.is_active && (
+                  <button
+                    type="button"
+                    className="admin-settings-modal__cancel"
+                    style={{
+                      padding: "0.3rem 0.7rem",
+                      fontSize: "0.76rem",
+                      color: "var(--error-text)",
+                      borderColor: "rgba(179, 38, 30, 0.4)",
+                    }}
+                    disabled={togglingId === item.id || deletingId === item.id}
+                    onClick={() => handleDeleteCode(item)}
+                  >
+                    {deletingId === item.id ? "..." : t("adminPromo.deleteBtn")}
+                  </button>
+                )}
+              </div>
+
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="admin-settings-modal__actions">
+        <button
+          type="button"
+          className="admin-settings-modal__cancel"
+          onClick={onClose}
+        >
+          {t("common.close")}
+        </button>
+      </div>
+    </div>
+  );
+}
+// --- NOWY KOD KONIEC ---
+
+
 function AdminSettingsDialog({ token, onClose }) {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState("hours"); // 'hours' | 'dishes' | 'discounts'
@@ -1765,12 +2050,14 @@ function AdminSettingsDialog({ token, onClose }) {
                 ? t("admin.titleHours")
                 : activeTab === "dishes"
                     ? t("admin.titleMenu")
-                    : t("adminDiscounts.title")}
+                    : activeTab === "discounts"
+                        ? t("adminDiscounts.title")
+                        : t("adminPromo.title")}
           </h2>
 
           <div
               className="cart-planning__toggle"
-              style={{ margin: "1rem 0 1.25rem" }}
+              style={{ margin: "1rem 0 1.25rem", flexWrap: "wrap" }}
           >
             <button
                 type="button"
@@ -1793,6 +2080,13 @@ function AdminSettingsDialog({ token, onClose }) {
             >
               {t("adminDiscounts.tabShort")}
             </button>
+            <button
+                type="button"
+                className={`toggle-btn ${activeTab === "promoCodes" ? "active" : ""}`}
+                onClick={() => setActiveTab("promoCodes")}
+            >
+              {t("adminPromo.tabShort")}
+            </button>
           </div>
 
           <hr style={{ margin: "0 0 18px" }} />
@@ -1801,9 +2095,12 @@ function AdminSettingsDialog({ token, onClose }) {
               <OpeningHoursTab token={token} onClose={onClose} />
           ) : activeTab === "dishes" ? (
               <DishesManagerTab token={token} onClose={onClose} />
-          ) : (
+          ) : activeTab === "discounts" ? (
               <DiscountsManagerTab token={token} onClose={onClose} />
+          ) : (
+              <PromoCodesManagerTab token={token} onClose={onClose} />
           )}
+
         </div>
       </div>
   );

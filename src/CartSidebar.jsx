@@ -27,7 +27,52 @@ function formatPrepTimeLabel(minutes, t) {
 
 export default function CartSidebar() {
     const { t } = useTranslation();
-    const { cartItems, cartTotal, isCartOpen, setIsCartOpen, removeFromCart, updateQuantity, clearCart } = useCart();
+    const {
+        cartItems,
+        cartTotal,
+        isCartOpen,
+        setIsCartOpen,
+        removeFromCart,
+        updateQuantity,
+        clearCart,
+        appliedPromo,
+        applyPromoCode,
+        removePromoCode,
+        loyaltyStatus,
+        discountSummary,
+    } = useCart();
+
+    // --- NOWY KOD START: Stan formularza kodu rabatowego w koszyku ---
+    const [promoInput, setPromoInput] = useState('');
+    const [promoLoading, setPromoLoading] = useState(false);
+    const [promoFeedback, setPromoFeedback] = useState(null); // { type: 'success' | 'error', text: string }
+
+    const handleApplyPromo = async () => {
+        setPromoFeedback(null);
+        setPromoLoading(true);
+        try {
+            const validated = await applyPromoCode(promoInput);
+            setPromoInput('');
+            setPromoFeedback({
+                type: 'success',
+                text: t('cart.promoAppliedMsg', { code: validated.code }),
+            });
+        } catch (err) {
+            setPromoFeedback({
+                type: 'error',
+                text: err.message === 'Wpisz kod rabatowy.'
+                    ? t('cart.promoEmptyError')
+                    : err.message === 'Podany kod rabatowy jest nieprawidłowy lub nieaktywny.'
+                    ? t('cart.promoInvalidError')
+                    : err.message,
+            });
+        } finally {
+            setPromoLoading(false);
+        }
+    };
+
+    // --- NOWY KOD KONIEC ---
+
     const { user, token, isAuthenticated, setIsAuthModalOpen } = useAuth();
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [errorMsg, setErrorMsg] = useState(null);
@@ -81,8 +126,11 @@ export default function CartSidebar() {
     const requiredPrepMinutes = getRequiredPrepMinutes(totalPortions);
     const prepTimeLabel = formatPrepTimeLabel(requiredPrepMinutes, t);
 
-    const deliveryFee = (deliveryType === 'delivery' && !isCatering && cartTotal < 150) ? 15.00 : 0.00;
-    const finalTotal = cartTotal + deliveryFee;
+    const discountedSubtotal = discountSummary?.discountedSubtotal ?? cartTotal;
+    const discountAmount = discountSummary?.discountAmount ?? 0;
+    const deliveryFee = (deliveryType === 'delivery' && !isCatering && discountedSubtotal < 150) ? 15.00 : 0.00;
+    const finalTotal = Number((discountedSubtotal + deliveryFee).toFixed(2));
+
 
     const handleCustomPrefixChange = (e) => {
         const raw = e.target.value;
@@ -166,6 +214,7 @@ export default function CartSidebar() {
             scheduledDate,
             scheduledTime,
             companyNip: isCatering ? companyNip : null,
+            promoCode: appliedPromo ? appliedPromo.code : null,
         };
 
         try {
@@ -356,10 +405,11 @@ export default function CartSidebar() {
                                 {deliveryType === 'delivery' && (
                                     <div className="cart-planning__delivery-box">
                                         <p className="delivery-info-banner">
-                                            {isCatering || cartTotal >= 150
+                                            {isCatering || discountedSubtotal >= 150
                                                 ? t('cart.freeDelivery')
-                                                : t('cart.deliveryFeeInfo', { missing: (150 - cartTotal).toFixed(2) })}
+                                                : t('cart.deliveryFeeInfo', { missing: (150 - discountedSubtotal).toFixed(2) })}
                                         </p>
+
 
                                         <div className="cart-planning__group">
                                             <label htmlFor="delivery-street">{t('cart.streetLabel')}</label>
@@ -539,6 +589,117 @@ export default function CartSidebar() {
 
                 {safeCartItems.length > 0 && (
                     <div className="cart-sidebar__footer">
+                        {/* --- NOWY KOD START: Program lojalnościowy i kod rabatowy --- */}
+                        {isAuthenticated && loyaltyStatus && (
+                            <div className="cart-loyalty-banner">
+                                {loyaltyStatus.discountPercent > 0 ? (
+                                    <div>
+                                        <strong>
+                                            🏅{' '}
+                                            {t('cart.loyaltyActive', {
+                                                percent: loyaltyStatus.discountPercent,
+                                                spent: loyaltyStatus.totalSpent.toFixed(2),
+                                                currency: currencyLabel,
+                                            })}
+                                        </strong>
+                                    </div>
+                                ) : (
+                                    loyaltyStatus.nextTier && (
+                                        <div>
+                                            {t('cart.loyaltyProgress', {
+                                                spent: loyaltyStatus.totalSpent.toFixed(2),
+                                                remaining: loyaltyStatus.nextTier.remaining.toFixed(2),
+                                                percent: loyaltyStatus.nextTier.percent,
+                                                currency: currencyLabel,
+                                            })}
+                                        </div>
+                                    )
+                                )}
+                            </div>
+                        )}
+
+                        <div className="cart-promo">
+                            {!appliedPromo ? (
+                                <div className="cart-promo__row">
+                                    <input
+                                        type="text"
+                                        className="cart-promo__input"
+                                        placeholder={t('cart.promoPlaceholder')}
+                                        value={promoInput}
+                                        onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                                e.preventDefault();
+                                                handleApplyPromo();
+                                            }
+                                        }}
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={handleApplyPromo}
+                                        disabled={promoLoading || !promoInput.trim()}
+                                        className="admin-settings-modal__cancel cart-promo__apply-btn"
+                                    >
+                                        {promoLoading ? '...' : t('cart.promoApply')}
+                                    </button>
+                                </div>
+                            ) : (
+                                <div className="cart-promo__active">
+                                    <span>
+                                        🎟️ <strong>{t('cart.promoActive', { code: appliedPromo.code })}</strong> (
+                                        {appliedPromo.discountType === 'percent'
+                                            ? `-${Number(appliedPromo.discountValue)}%`
+                                            : `-${Number(appliedPromo.discountValue).toFixed(2)} ${currencyLabel}`}
+                                        )
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            removePromoCode();
+                                            setPromoFeedback(null);
+                                        }}
+                                        className="cart-promo__remove-btn"
+                                        title={t('cart.promoRemoveTitle')}
+                                    >
+                                        ✕
+                                    </button>
+                                </div>
+                            )}
+
+                            {promoFeedback && (
+                                <p className={`cart-promo__feedback ${promoFeedback.type === 'error' ? 'is-error' : 'is-success'}`}>
+                                    {promoFeedback.text}
+                                </p>
+                            )}
+
+                            {discountSummary?.promoIgnoredBecauseLower && (
+                                <p className="cart-promo__hint">
+                                    ℹ️ {t('cart.promoLowerHint')}
+                                </p>
+                            )}
+                        </div>
+
+                        {discountAmount > 0 && (
+                            <div className="cart-sidebar__sub-row cart-sidebar__discount-row">
+                                <span>
+                                    {t('cart.discountRow', {
+                                        label:
+                                            discountSummary.appliedType === 'loyalty'
+                                                ? t('cart.loyaltyTierLabel', { percent: loyaltyStatus.discountPercent })
+                                                : `${t('cart.promoCodeLabel', { code: appliedPromo.code })} (${
+                                                      appliedPromo.discountType === 'percent'
+                                                          ? `-${Number(appliedPromo.discountValue)}%`
+                                                          : `-${Number(appliedPromo.discountValue).toFixed(2)} ${currencyLabel}`
+                                                  })`,
+                                    })}
+                                </span>
+                                <span>-{discountAmount.toFixed(2)} {currencyLabel}</span>
+                            </div>
+                        )}
+                        {/* --- NOWY KOD KONIEC --- */}
+
+
+
                         {deliveryType === 'delivery' && (
                             <div className="cart-sidebar__sub-row">
                                 <span>{t('cart.deliveryRow')}</span>
@@ -549,6 +710,7 @@ export default function CartSidebar() {
                             <span>{t('cart.totalRow')}</span>
                             <strong>{finalTotal.toFixed(2)} {currencyLabel}</strong>
                         </div>
+
                         <button
                             type="submit"
                             form="order-planning-form"
