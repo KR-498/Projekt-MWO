@@ -899,6 +899,7 @@ app.post("/api/admin/promo-codes", requireAuth, requireAdmin, async (req, res) =
 });
 
 // Aktywacja / dezaktywacja kodu rabatowego (tylko admin)
+// --- NOWY KOD START: Usuwanie nieaktywnego kodu rabatowego (tylko admin) ---
 app.patch("/api/admin/promo-codes/:id/toggle", requireAuth, requireAdmin, async (req, res) => {
   const promoId = Number(req.params.id);
   if (!Number.isInteger(promoId) || promoId <= 0) {
@@ -929,6 +930,44 @@ app.patch("/api/admin/promo-codes/:id/toggle", requireAuth, requireAdmin, async 
     res.status(500).json({ error: "Błąd serwera podczas aktualizacji kodu." });
   }
 });
+
+app.delete("/api/admin/promo-codes/:id", requireAuth, requireAdmin, async (req, res) => {
+  const promoId = Number(req.params.id);
+  if (!Number.isInteger(promoId) || promoId <= 0) {
+    return res.status(400).json({ error: "Nieprawidłowe ID kodu." });
+  }
+
+  try {
+    const checkRes = await pool.query(
+      "SELECT id, code, is_active FROM promo_codes WHERE id = $1 LIMIT 1;",
+      [promoId]
+    );
+    const promo = checkRes.rows.at(0);
+
+    if (!promo) {
+      return res.status(404).json({ error: "Nie znaleziono takiego kodu rabatowego." });
+    }
+
+    if (promo.is_active) {
+      return res.status(400).json({
+        error: "Możesz usunąć tylko nieaktywny kod. Najpierw go dezaktywuj.",
+      });
+    }
+
+    await pool.query("DELETE FROM promo_codes WHERE id = $1;", [promoId]);
+
+    res.json({
+      success: true,
+      message: `Usunięto nieaktywny kod „${promo.code}”.`,
+      deletedId: promoId,
+    });
+  } catch (err) {
+    console.error("Błąd usuwania kodu rabatowego:", err.message);
+    res.status(500).json({ error: "Błąd serwera podczas usuwania kodu." });
+  }
+});
+// --- NOWY KOD KONIEC ---
+
 
 // Status lojalnościowy zalogowanego klienta (do wyświetlenia w koszyku/profilu)
 app.get("/api/loyalty/status", optionalAuth, async (req, res) => {

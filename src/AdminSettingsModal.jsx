@@ -1749,6 +1749,31 @@ function PromoCodesManagerTab({ token, onClose }) {
   const [discountValue, setDiscountValue] = useState("10");
   const [submitting, setSubmitting] = useState(false);
   const [togglingId, setTogglingId] = useState(null);
+  // --- NOWY KOD START: Usuwanie nieaktywnego kodu ---
+  const [deletingId, setDeletingId] = useState(null);
+
+  const handleDeleteCode = async (promoItem) => {
+    if (promoItem.is_active) return;
+    setError(null);
+    setSuccessMsg(null);
+    setDeletingId(promoItem.id);
+
+    try {
+      const res = await fetch(`${API_URL}/api/admin/promo-codes/${promoItem.id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      await parseJsonResponse(res, t);
+      setPromoCodes((prev) => prev.filter((item) => item.id !== promoItem.id));
+      setSuccessMsg(t("adminPromo.deletedSuccess", { code: promoItem.code }));
+    } catch (err) {
+      setError(err.message || t("adminPromo.deleteError"));
+    } finally {
+      setDeletingId(null);
+    }
+  };
+  // --- NOWY KOD KONIEC ---
+
   const [error, setError] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
 
@@ -1819,7 +1844,17 @@ function PromoCodesManagerTab({ token, onClose }) {
           prev.map((item) => (item.id === promoId ? data.promoCode : item))
         );
       }
-      setSuccessMsg(data.message);
+            if (data.promoCode) {
+        setSuccessMsg(
+          t(
+            data.promoCode.is_active
+              ? "adminPromo.activatedSuccess"
+              : "adminPromo.deactivatedSuccess",
+            { code: data.promoCode.code }
+          )
+        );
+      }
+
     } catch (err) {
       setError(err.message || t("adminPromo.toggleError"));
     } finally {
@@ -1935,16 +1970,39 @@ return (
                 </span>
               </div>
 
-              <button
-                type="button"
-                className="admin-settings-modal__cancel"
-                style={{ padding: "0.3rem 0.7rem", fontSize: "0.76rem" }}
-                disabled={togglingId === item.id}
-                onClick={() => handleToggleCode(item.id)}
-              >
-              {togglingId === item.id ? "..." : item.is_active ? t("adminPromo.deactivateBtn") : t("adminPromo.activateBtn")}
+              <div style={{ display: "flex", gap: "0.4rem", alignItems: "center" }}>
+                <button
+                  type="button"
+                  className="admin-settings-modal__cancel"
+                  style={{ padding: "0.3rem 0.7rem", fontSize: "0.76rem" }}
+                  disabled={togglingId === item.id || deletingId === item.id}
+                  onClick={() => handleToggleCode(item.id)}
+                >
+                  {togglingId === item.id
+                    ? "..."
+                    : item.is_active
+                    ? t("adminPromo.deactivateBtn")
+                    : t("adminPromo.activateBtn")}
+                </button>
 
-              </button>
+                {!item.is_active && (
+                  <button
+                    type="button"
+                    className="admin-settings-modal__cancel"
+                    style={{
+                      padding: "0.3rem 0.7rem",
+                      fontSize: "0.76rem",
+                      color: "var(--error-text)",
+                      borderColor: "rgba(179, 38, 30, 0.4)",
+                    }}
+                    disabled={togglingId === item.id || deletingId === item.id}
+                    onClick={() => handleDeleteCode(item)}
+                  >
+                    {deletingId === item.id ? "..." : t("adminPromo.deleteBtn")}
+                  </button>
+                )}
+              </div>
+
             </div>
           ))}
         </div>

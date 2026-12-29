@@ -715,7 +715,13 @@ const en = {
     statusActive: "Active",
     statusInactive: "Inactive",
     deactivateBtn: "Deactivate",
+    deleteBtn: "Delete",
+    deleteError: "Failed to delete promo code.",
+    deletedSuccess: "Deleted inactive code “{{code}}”.",
     activateBtn: "Activate",
+    activatedSuccess: "Code “{{code}}” has been activated.",
+    deactivatedSuccess: "Code “{{code}}” has been deactivated.",
+
   },
 
 

@@ -623,7 +623,13 @@ const pl = {
     statusActive: "Aktywny",
     statusInactive: "Nieaktywny",
     deactivateBtn: "Dezaktywuj",
+    deleteBtn: "Usuń",
+    deleteError: "Nie udało się usunąć kodu.",
+    deletedSuccess: "Usunięto nieaktywny kod „{{code}}”.",
     activateBtn: "Aktywuj",
+    activatedSuccess: "Kod „{{code}}” został aktywowany.",
+    deactivatedSuccess: "Kod „{{code}}” został dezaktywowany.",
+
   },
 
 
