@@ -3941,3 +3941,127 @@ body.subpage .opening-status-pill {
     max-width: none;
   }
 }
+/* ==========================================================================
+   PROGRAM LOJALNOŚCIOWY I KODY RABATOWE W KOSZYKU
+   ========================================================================== */
+.cart-loyalty-banner {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  padding: 0.55rem 0.75rem;
+  margin-bottom: 0.75rem;
+  border-radius: 0 6px 6px 0;
+  background: var(--cream);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--burgundy);
+}
+
+.cart-promo {
+  margin-bottom: 0.85rem;
+}
+
+.cart-promo__row {
+  display: flex;
+  align-items: stretch;
+  gap: 0.45rem;
+}
+
+.cart-promo__input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.5rem 0.75rem;
+  font-family: var(--sans);
+  font-size: 0.84rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.cart-promo__input::placeholder {
+  color: var(--placeholder);
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+.cart-promo__input:focus {
+  outline: none;
+  border-color: var(--burgundy);
+  box-shadow: 0 0 0 2px rgba(110, 30, 43, 0.18);
+}
+
+.cart-promo__apply-btn {
+  padding: 0.5rem 0.85rem;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+.cart-promo__apply-btn:hover:not(:disabled) {
+  border-color: var(--burgundy-text);
+  color: var(--burgundy-text);
+}
+
+.cart-promo__apply-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cart-promo__active {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+  background: var(--success-bg);
+  color: var(--success-text);
+  border: 1px solid rgba(46, 125, 50, 0.28);
+  font-size: 0.8rem;
+}
+
+.cart-promo__remove-btn {
+  background: none;
+  border: none;
+  padding: 0.15rem 0.35rem;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--error-text);
+  line-height: 1;
+  transition: opacity 0.2s ease, transform 0.15s ease;
+}
+
+.cart-promo__remove-btn:hover {
+  opacity: 0.8;
+  transform: scale(1.1);
+}
+
+.cart-promo__feedback {
+  margin: 0.35rem 0 0;
+  font-size: 0.76rem;
+}
+
+.cart-promo__feedback.is-error {
+  color: var(--error-text);
+}
+
+.cart-promo__feedback.is-success {
+  color: var(--success-text);
+}
+
+.cart-promo__hint {
+  margin: 0.35rem 0 0;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.cart-sidebar__discount-row {
+  color: var(--success-text);
+  font-weight: 600;
+}

@@ -447,6 +447,20 @@ const en = {
     totalRow: "Total:",
     submitCatering: "Place Catering Order",
     submitRegular: "Order & Pay",
+    loyaltyActive: "Loyal Customer (-{{percent}}%) — total spent {{spent}} {{currency}}",
+    loyaltyProgress: "Total spent {{spent}} {{currency}}. Spend {{remaining}} {{currency}} more to unlock a permanent -{{percent}}% discount!",
+    promoPlaceholder: "Promo code (e.g. SUMMER15)",
+    promoApply: "Apply",
+    promoActive: "Active code: {{code}}",
+    promoRemoveTitle: "Remove promo code",
+    promoAppliedMsg: "Promo code “{{code}}” applied.",
+    promoEmptyError: "Please enter a promo code.",
+    promoInvalidError: "Invalid or inactive promo code.",
+    promoLowerHint: "Your loyal customer discount gives a better deal than the entered code, so we applied the higher discount.",
+    discountRow: "Discount ({{label}})",
+    loyaltyTierLabel: "Loyal Customer (-{{percent}}%)",
+    promoCodeLabel: "Code {{code}}",
+
   },
   auth: {
     ruleLen: "At least 8 characters",
@@ -679,6 +693,30 @@ const en = {
 
   },
 
+  adminPromo: {
+    title: "Promo Codes",
+    tabShort: "Promo codes",
+    loading: "Loading promo codes...",
+    addSection: "Add new promo code",
+    codeLabel: "Code name (e.g. SUMMER15)",
+    codePlaceholder: "e.g. SAVE20",
+    typeLabel: "Discount type",
+    typePercent: "Percentage (%)",
+    typeFixed: "Fixed amount (PLN)",
+    valuePercentLabel: "Discount percentage (%)",
+    valueFixedLabel: "Discount amount (PLN)",
+    createBtn: "Create promo code",
+    savingBtn: "Saving...",
+    createdSuccess: "New promo code added.",
+    createError: "Failed to add promo code.",
+    toggleError: "Failed to update promo code status.",
+    listTitle: "Promo codes list ({{count}})",
+    emptyList: "No promo codes created yet.",
+    statusActive: "Active",
+    statusInactive: "Inactive",
+    deactivateBtn: "Deactivate",
+    activateBtn: "Activate",
+  },
 
 
 };

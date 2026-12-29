@@ -42,6 +42,115 @@ async function ensureDishImagesTable() {
 
 ensureDishImagesTable();
 
+// --- NOWY KOD START: Tabela kodów rabatowych i kolumny w orders ---
+async function ensurePromoAndLoyaltySchema() {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS promo_codes (
+        id SERIAL PRIMARY KEY,
+        code VARCHAR(40) UNIQUE NOT NULL,
+        discount_type VARCHAR(20) NOT NULL CHECK (discount_type IN ('percent', 'fixed')),
+        discount_value NUMERIC(10, 2) NOT NULL CHECK (discount_value > 0),
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+
+    await pool.query(`
+      ALTER TABLE orders
+        ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(10, 2) DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS discount_source VARCHAR(100) DEFAULT NULL;
+    `);
+  } catch (err) {
+    console.error("Błąd weryfikacji schematu kodów rabatowych:", err.message);
+  }
+}
+
+ensurePromoAndLoyaltySchema();
+
+// Konfiguracja progów dla stałych klientów (na podstawie łącznej wydanej kwoty)
+const LOYALTY_TIERS = [
+  { minSpent: 1000, percent: 15, label: "Stały Klient VIP (-15%)" },
+  { minSpent: 600, percent: 10, label: "Stały Klient Złoty (-10%)" },
+  { minSpent: 300, percent: 5, label: "Stały Klient (-5%)" },
+];
+
+async function getUserLoyaltyStatus(userId) {
+  if (!userId) {
+    return { totalSpent: 0, discountPercent: 0, label: null, nextTier: LOYALTY_TIERS[LOYALTY_TIERS.length - 1] };
+  }
+
+  const res = await pool.query(
+    `SELECT COALESCE(SUM(total_price), 0)::float AS total_spent
+     FROM orders
+     WHERE user_id = $1 AND LOWER(COALESCE(status, '')) = 'completed'`,
+    [userId]
+  );
+
+
+  const totalSpent = Number(res.rows[0]?.total_spent || 0);
+  const currentTier = LOYALTY_TIERS.find((t) => totalSpent >= t.minSpent) || null;
+  const nextTier = [...LOYALTY_TIERS].reverse().find((t) => totalSpent < t.minSpent) || null;
+
+  return {
+    totalSpent: Number(totalSpent.toFixed(2)),
+    discountPercent: currentTier ? currentTier.percent : 0,
+    label: currentTier ? currentTier.label : null,
+    nextTier: nextTier
+      ? {
+          minSpent: nextTier.minSpent,
+          percent: nextTier.percent,
+          remaining: Number((nextTier.minSpent - totalSpent).toFixed(2)),
+        }
+      : null,
+  };
+}
+
+function calculateBestDiscount(subtotal, loyaltyStatus, promoRow) {
+  let loyaltyDiscount = 0;
+  if (loyaltyStatus && loyaltyStatus.discountPercent > 0) {
+    loyaltyDiscount = Number(((subtotal * loyaltyStatus.discountPercent) / 100).toFixed(2));
+  }
+
+  let promoDiscount = 0;
+  if (promoRow && promoRow.is_active) {
+    const val = Number(promoRow.discount_value);
+    if (promoRow.discount_type === "percent") {
+      promoDiscount = Number(((subtotal * val) / 100).toFixed(2));
+    } else {
+      promoDiscount = Number(Math.min(subtotal, val).toFixed(2));
+    }
+  }
+
+  if (promoDiscount > loyaltyDiscount && promoDiscount > 0) {
+    return {
+      discountAmount: promoDiscount,
+      appliedType: "promo_code",
+      appliedLabel: `Kod ${promoRow.code} (${
+        promoRow.discount_type === "percent"
+          ? `-${Number(promoRow.discount_value)}%`
+          : `-${Number(promoRow.discount_value).toFixed(2)} zł`
+      })`,
+    };
+  }
+
+  if (loyaltyDiscount > 0) {
+    return {
+      discountAmount: loyaltyDiscount,
+      appliedType: "loyalty",
+      appliedLabel: loyaltyStatus.label,
+    };
+  }
+
+  return {
+    discountAmount: 0,
+    appliedType: null,
+    appliedLabel: null,
+  };
+}
+// --- NOWY KOD KONIEC ---
+
+
 function resolveDishImageUrl(req, rawUrl) {
   if (!rawUrl || typeof rawUrl !== "string") return rawUrl;
   const trimmed = rawUrl.trim();
@@ -727,6 +836,146 @@ app.patch(
 // ==========================================
 // ZARZĄDZANIE POSIŁKAMI PRZEZ ADMINA (dishes & child_dishes)
 // ==========================================
+
+// --- NOWY KOD START: Endpointy kodów rabatowych i programu lojalnościowego ---
+
+// Pobieranie listy wszystkich kodów rabatowych (tylko admin)
+app.get("/api/admin/promo-codes", requireAuth, requireAdmin, async (_req, res) => {
+  try {
+    const result = await pool.query(
+      "SELECT id, code, discount_type, discount_value, is_active, created_at FROM promo_codes ORDER BY created_at DESC, id DESC;"
+    );
+    res.json(result.rows);
+  } catch (err) {
+    console.error("Błąd pobierania kodów rabatowych:", err.message);
+    res.status(500).json({ error: "Błąd serwera podczas pobierania kodów rabatowych." });
+  }
+});
+
+// Dodawanie nowego kodu rabatowego (tylko admin)
+app.post("/api/admin/promo-codes", requireAuth, requireAdmin, async (req, res) => {
+  const rawCode = String(req.body?.code || "").trim().toUpperCase();
+  const discountType = String(req.body?.discountType || "").trim().toLowerCase();
+  const discountValue = Number(String(req.body?.discountValue || "").replace(",", "."));
+
+  if (!/^[A-Z0-9_-]{3,30}$/.test(rawCode)) {
+    return res.status(400).json({
+      error: "Kod musi mieć od 3 do 30 znaków (tylko wielkie litery, cyfry, - lub _).",
+    });
+  }
+
+  if (discountType !== "percent" && discountType !== "fixed") {
+    return res.status(400).json({ error: "Nieprawidłowy typ rabatu." });
+  }
+
+  if (!Number.isFinite(discountValue) || discountValue <= 0) {
+    return res.status(400).json({ error: "Wartość rabatu musi być większa od 0." });
+  }
+
+  if (discountType === "percent" && discountValue > 90) {
+    return res.status(400).json({ error: "Rabat procentowy nie może przekraczać 90%." });
+  }
+
+  try {
+    const insertRes = await pool.query(
+      `INSERT INTO promo_codes (code, discount_type, discount_value, is_active)
+       VALUES ($1, $2, $3, TRUE)
+       RETURNING id, code, discount_type, discount_value, is_active, created_at;`,
+      [rawCode, discountType, discountValue.toFixed(2)]
+    );
+
+    res.status(201).json({
+      success: true,
+      message: `Dodano kod rabatowy „${rawCode}”.`,
+      promoCode: insertRes.rows[0],
+    });
+  } catch (err) {
+    if (err.code === "23505") {
+      return res.status(409).json({ error: `Kod „${rawCode}” już istnieje w bazie.` });
+    }
+    console.error("Błąd dodawania kodu rabatowego:", err.message);
+    res.status(500).json({ error: "Błąd serwera podczas dodawania kodu rabatowego." });
+  }
+});
+
+// Aktywacja / dezaktywacja kodu rabatowego (tylko admin)
+app.patch("/api/admin/promo-codes/:id/toggle", requireAuth, requireAdmin, async (req, res) => {
+  const promoId = Number(req.params.id);
+  if (!Number.isInteger(promoId) || promoId <= 0) {
+    return res.status(400).json({ error: "Nieprawidłowe ID kodu." });
+  }
+
+  try {
+    const updateRes = await pool.query(
+      `UPDATE promo_codes
+       SET is_active = NOT is_active
+       WHERE id = $1
+       RETURNING id, code, discount_type, discount_value, is_active, created_at;`,
+      [promoId]
+    );
+
+    if (updateRes.rows.length === 0) {
+      return res.status(404).json({ error: "Nie znaleziono takiego kodu rabatowego." });
+    }
+
+    const updated = updateRes.rows[0];
+    res.json({
+      success: true,
+      message: `Kod „${updated.code}” został ${updated.is_active ? "aktywowany" : "dezaktywowany"}.`,
+      promoCode: updated,
+    });
+  } catch (err) {
+    console.error("Błąd zmiany statusu kodu:", err.message);
+    res.status(500).json({ error: "Błąd serwera podczas aktualizacji kodu." });
+  }
+});
+
+// Status lojalnościowy zalogowanego klienta (do wyświetlenia w koszyku/profilu)
+app.get("/api/loyalty/status", optionalAuth, async (req, res) => {
+  try {
+    const status = await getUserLoyaltyStatus(req.user?.id || null);
+    res.json(status);
+  } catch (err) {
+    console.error("Błąd sprawdzania statusu stałego klienta:", err.message);
+    res.status(500).json({ error: "Błąd serwera." });
+  }
+});
+
+// Walidacja kodu rabatowego wpisanej przez klienta w koszyku
+app.post("/api/promo-codes/validate", optionalAuth, async (req, res) => {
+  const code = String(req.body?.code || "").trim().toUpperCase();
+  if (!code) {
+    return res.status(400).json({ error: "Wpisz kod rabatowy." });
+  }
+
+  try {
+    const result = await pool.query(
+      "SELECT id, code, discount_type, discount_value, is_active FROM promo_codes WHERE UPPER(code) = $1 LIMIT 1;",
+      [code]
+    );
+    const promo = result.rows.at(0);
+
+    if (!promo || !promo.is_active) {
+      return res.status(404).json({ error: "Podany kod rabatowy jest nieprawidłowy lub nieaktywny." });
+    }
+
+    res.json({
+      valid: true,
+      promoCode: {
+        code: promo.code,
+        discountType: promo.discount_type,
+        discountValue: Number(promo.discount_value),
+      },
+    });
+  } catch (err) {
+    console.error("Błąd walidacji kodu rabatowego:", err.message);
+    res.status(500).json({ error: "Błąd serwera podczas sprawdzania kodu." });
+  }
+});
+// --- NOWY KOD KONIEC ---
+
+
+
 
 const IMAGE_MIME_TO_EXT = {
   "image/jpeg": ".jpg",
@@ -2439,11 +2688,34 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
       return sum + unitPrice * qty;
     }, 0);
 
+    // --- NOWY KOD START: Obliczenie wyższego rabatu (stały klient vs kod rabatowy) ---
+    const loyaltyStatus = await getUserLoyaltyStatus(req.user?.id || null);
+    let validPromoRow = null;
+    const submittedPromoCode = String(req.body?.promoCode || "").trim().toUpperCase();
+
+    if (submittedPromoCode) {
+      const promoCheck = await pool.query(
+        "SELECT id, code, discount_type, discount_value, is_active FROM promo_codes WHERE UPPER(code) = $1 LIMIT 1;",
+        [submittedPromoCode]
+      );
+      const foundPromo = promoCheck.rows.at(0);
+      if (!foundPromo || !foundPromo.is_active) {
+        return res.status(400).json({
+          error: `Kod rabatowy „${submittedPromoCode}” jest nieprawidłowy lub wygasł.`,
+        });
+      }
+      validPromoRow = foundPromo;
+    }
+
+    const bestDiscount = calculateBestDiscount(itemsSubtotal, loyaltyStatus, validPromoRow);
+    const discountedItemsTotal = Math.max(0, Number((itemsSubtotal - bestDiscount.discountAmount).toFixed(2)));
+
     const deliveryFee =
-        deliveryType === "delivery" && !isCatering && itemsSubtotal < 150
+        deliveryType === "delivery" && !isCatering && discountedItemsTotal < 150
             ? 15.0
             : 0.0;
-    const finalTotalPrice = Number((itemsSubtotal + deliveryFee).toFixed(2));
+    const finalTotalPrice = Number((discountedItemsTotal + deliveryFee).toFixed(2));
+    // --- NOWY KOD KONIEC ---
 
     // 5. Zapis w transakcji SQL
     const client = await pool.connect();
@@ -2455,9 +2727,10 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
         INSERT INTO orders (
           total_price, delivery_fee, customer_name, customer_email, customer_phone,
           delivery_type, delivery_street, delivery_city, delivery_notes,
-          scheduled_date, scheduled_time, user_id, is_catering, company_nip
+          scheduled_date, scheduled_time, user_id, is_catering, company_nip,
+          discount_amount, discount_source
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
           RETURNING id;
       `;
 
@@ -2478,7 +2751,10 @@ app.post("/api/orders", optionalAuth, async (req, res) => {
         req.user ? req.user.id : null,
         isCatering,
         isCatering && companyNip ? companyNip.trim() : null,
+        bestDiscount.discountAmount,
+        bestDiscount.appliedLabel,
       ];
+
 
       const orderResult = await client.query(orderQuery, orderValues);
       const orderId = orderResult.rows.at(0).id;

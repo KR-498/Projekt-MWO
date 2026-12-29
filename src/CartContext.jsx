@@ -24,13 +24,82 @@ export function CartProvider({ children }) {
     const [cartItems, setCartItems] = useState([]);
     const [isCartOpen, setIsCartOpen] = useState(false);
 
-    const { user } = useAuth();
+    // --- NOWY KOD START: Stan kodów rabatowych i programu lojalnościowego ---
+    const { user, token } = useAuth();
+    const [appliedPromo, setAppliedPromo] = useState(null);
+    const [loyaltyStatus, setLoyaltyStatus] = useState({
+        totalSpent: 0,
+        discountPercent: 0,
+        label: null,
+        nextTier: { minSpent: 300, percent: 5, remaining: 300 },
+    });
+
+    // Pobieranie statusu stałego klienta z serwera po zalogowaniu lub otwarciu koszyka
+    useEffect(() => {
+        let isCancelled = false;
+
+        if (!user || !token) {
+            setLoyaltyStatus({
+                totalSpent: 0,
+                discountPercent: 0,
+                label: null,
+                nextTier: { minSpent: 300, percent: 5, remaining: 300 },
+            });
+            return;
+        }
+
+        fetch(`${API_URL}/api/loyalty/status`, {
+            headers: { Authorization: `Bearer ${token}` },
+        })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data) => {
+                if (!isCancelled && data) {
+                    setLoyaltyStatus(data);
+                }
+            })
+            .catch(() => {});
+
+        return () => {
+            isCancelled = true;
+        };
+    }, [user, token, isCartOpen]);
+
+    const applyPromoCode = async (rawCode) => {
+        const cleaned = String(rawCode || '').trim().toUpperCase();
+        if (!cleaned) {
+            throw new Error('Wpisz kod rabatowy.');
+        }
+
+        const headers = { 'Content-Type': 'application/json' };
+        if (token) {
+            headers['Authorization'] = `Bearer ${token}`;
+        }
+
+        const res = await fetch(`${API_URL}/api/promo-codes/validate`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ code: cleaned }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+            throw new Error(data.error || 'Nieprawidłowy lub nieaktywny kod rabatowy.');
+        }
+
+        setAppliedPromo(data.promoCode);
+        return data.promoCode;
+    };
+
+    const removePromoCode = () => setAppliedPromo(null);
+    // --- NOWY KOD KONIEC ---
+
     const prevUserRef = useRef(user);
 
     // Automatyczne czyszczenie koszyka wyłącznie w momencie wylogowania (user -> null)
     useEffect(() => {
         if (prevUserRef.current && !user) {
             setCartItems([]);
+            setAppliedPromo(null); 
         }
         prevUserRef.current = user;
     }, [user]);
@@ -168,11 +237,66 @@ export function CartProvider({ children }) {
         );
     };
 
-    const clearCart = () => setCartItems([]);
+    const clearCart = () => {
+        setCartItems([]);
+        setAppliedPromo(null);
+    };
+
 
     const cartTotal = useMemo(() => {
         return cartItems.reduce((sum, item) => sum + item.total_price, 0);
     }, [cartItems]);
+
+    // --- NOWY KOD START: Wybór korzystniejszego rabatu (stały klient vs kod rabatowy) ---
+    const discountSummary = useMemo(() => {
+        const loyaltyDiscount =
+            loyaltyStatus?.discountPercent > 0
+                ? Number(((cartTotal * loyaltyStatus.discountPercent) / 100).toFixed(2))
+                : 0;
+
+        let promoDiscount = 0;
+        if (appliedPromo) {
+            const val = Number(appliedPromo.discountValue);
+            if (appliedPromo.discountType === 'percent') {
+                promoDiscount = Number(((cartTotal * val) / 100).toFixed(2));
+            } else {
+                promoDiscount = Number(Math.min(cartTotal, val).toFixed(2));
+            }
+        }
+
+        if (promoDiscount > loyaltyDiscount && promoDiscount > 0) {
+            return {
+                discountAmount: promoDiscount,
+                appliedType: 'promo_code',
+                appliedLabel: `Kod ${appliedPromo.code} (${
+                    appliedPromo.discountType === 'percent'
+                        ? `-${Number(appliedPromo.discountValue)}%`
+                        : `-${Number(appliedPromo.discountValue).toFixed(2)} zł`
+                })`,
+                discountedSubtotal: Math.max(0, Number((cartTotal - promoDiscount).toFixed(2))),
+                outperformedLoyalty: loyaltyDiscount > 0,
+            };
+        }
+
+        if (loyaltyDiscount > 0) {
+            return {
+                discountAmount: loyaltyDiscount,
+                appliedType: 'loyalty',
+                appliedLabel: loyaltyStatus.label,
+                discountedSubtotal: Math.max(0, Number((cartTotal - loyaltyDiscount).toFixed(2))),
+                promoIgnoredBecauseLower: promoDiscount > 0,
+            };
+        }
+
+        return {
+            discountAmount: 0,
+            appliedType: null,
+            appliedLabel: null,
+            discountedSubtotal: cartTotal,
+            promoIgnoredBecauseLower: false,
+        };
+    }, [cartTotal, loyaltyStatus, appliedPromo]);
+    // --- NOWY KOD KONIEC ---
 
     const value = {
         cartItems,
@@ -183,7 +307,13 @@ export function CartProvider({ children }) {
         cartTotal,
         isCartOpen,
         setIsCartOpen,
+        appliedPromo,
+        applyPromoCode,
+        removePromoCode,
+        loyaltyStatus,
+        discountSummary,
     };
+
 
     return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }

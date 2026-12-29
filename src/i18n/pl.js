@@ -353,6 +353,22 @@ const pl = {
     totalRow: "Razem do zapłaty:",
     submitCatering: "Zamów katering",
     submitRegular: "Zamów i zapłać",
+    loyaltyActive: "Stały Klient (-{{percent}}%) — wydano łącznie {{spent}} {{currency}}",
+    loyaltyProgress: "Wydano łącznie {{spent}} {{currency}}. Brakuje {{remaining}} {{currency}} do stałej zniżki -{{percent}}%!",
+    promoPlaceholder: "Kod rabatowy (np. LATO15)",
+    promoApply: "Zastosuj",
+    promoActive: "Aktywny kod: {{code}}",
+    promoRemoveTitle: "Usuń kod rabatowy",
+    promoAppliedMsg: "Zastosowano kod „{{code}}”.",
+    promoEmptyError: "Wpisz kod rabatowy.",
+    promoInvalidError: "Nieprawidłowy lub nieaktywny kod rabatowy.",
+    promoLowerHint: "Twoja zniżka stałego klienta daje większy rabat niż wpisany kod, więc wybraliśmy korzystniejszą opcję.",
+    discountRow: "Zniżka ({{label}})",
+    loyaltyTierLabel: "Stały Klient (-{{percent}}%)",
+    promoCodeLabel: "Kod {{code}}",
+
+    
+
   },
   auth: {
     ruleLen: "Minimum 8 znaków",
@@ -584,6 +600,30 @@ const pl = {
       sun: "Niedziela",
     },
 
+  },
+  adminPromo: {
+    title: "Kody rabatowe",
+    tabShort: "Kody rabatowe",
+    loading: "Ładowanie kodów rabatowych...",
+    addSection: "Dodaj nowy kod rabatowy",
+    codeLabel: "Nazwa kodu (np. LATO15)",
+    codePlaceholder: "np. RABAT20",
+    typeLabel: "Rodzaj zniżki",
+    typePercent: "Procentowa (%)",
+    typeFixed: "Kwotowa (zł)",
+    valuePercentLabel: "Wartość rabatu (%)",
+    valueFixedLabel: "Kwota rabatu (zł)",
+    createBtn: "Utwórz kod rabatowy",
+    savingBtn: "Zapisywanie...",
+    createdSuccess: "Dodano nowy kod rabatowy.",
+    createError: "Nie udało się dodać kodu.",
+    toggleError: "Nie udało się zmienić statusu kodu.",
+    listTitle: "Lista kodów rabatowych ({{count}})",
+    emptyList: "Brak utworzonych kodów rabatowych.",
+    statusActive: "Aktywny",
+    statusInactive: "Nieaktywny",
+    deactivateBtn: "Dezaktywuj",
+    activateBtn: "Aktywuj",
   },
 
 
